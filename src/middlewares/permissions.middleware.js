@@ -1,20 +1,17 @@
-import { getRolePermissions } from "#shared/utils/roleAccess.js";
-import { hasMenuAccess } from "#shared/utils/menuAccess.js";
-import { query, DB_PREFIX } from "#config/database.js";
-import { failureResponse } from "#shared/utils/apiResponse.js";
-import { isSuperAdminRole } from "#shared/utils/role.utils.js";
+import { getRolePermissions } from '#shared/utils/roleAccess.js';
+import { hasMenuAccess } from '#shared/utils/menuAccess.js';
+import { getMasterDetails } from '#shared/models/common.model.js';
+import { failureResponse } from '#shared/utils/apiResponse.js';
+import { isSuperAdminRole } from '#shared/utils/role.utils.js';
 
-const getMenuIdByModuleKey = (moduleKey, menus) => {
-  const normalize = (value) => String(value || "").replace(/^\/+|\/+$/g, "");
-  const candidates = (Array.isArray(moduleKey) ? moduleKey : [moduleKey]).map(normalize).filter(Boolean);
-  return (
-    menus.find(
-      (menu) => candidates.includes(normalize(menu.module_name)) || candidates.includes(normalize(menu.menu_link))
-    )?.menu_id || null
-  );
-};
+const normalize = value =>
+  String(value || '')
+    .trim()
+    .replace(/^\/+|\/+$/g, '');
 
-export const requirePermission = (moduleKey, action) => {
+export const requirePermission = (moduleKey, action, { matchAnyLink = false } = {}) => {
+  const keys = [moduleKey].flat().map(normalize).filter(Boolean);
+
   return async (req, res, next) => {
     try {
       if (isSuperAdminRole(req.user)) {
@@ -28,35 +25,35 @@ export const requirePermission = (moduleKey, action) => {
         return failureResponse(res, {
           code: 2007,
           httpStatus: 403,
-          message: "Permission denied"
+          message: 'Permission denied'
         });
       }
 
       const permissions = await getRolePermissions(req.user.roleID, company_id);
       // Read the current hierarchy for each request, including immediately after a menu move.
-      const menus = await query(
-        "SELECT menu_id, parent_id, is_parent, status, module_name, menu_link FROM " + DB_PREFIX + "menu_master"
+      const menus = await getMasterDetails(
+        'menu_master',
+        'menu_id, parent_id, is_parent, status, module_name, menu_link'
       );
-      const menuId = getMenuIdByModuleKey(moduleKey, menus);
-
-      if (!menuId) {
-        return failureResponse(res, {
-          code: 2007,
-          httpStatus: 403,
-          message: `Menu not configured for ${Array.isArray(moduleKey) ? moduleKey.join(", ") : moduleKey}`
-        });
+      const allowed = menu => hasMenuAccess(menu.menu_id, menus, permissions, action);
+      let menu;
+      if (matchAnyLink) {
+        for (const link of keys) {
+          menu = menus.find(row => normalize(row.menu_link) === link && allowed(row));
+          if (menu) break;
+        }
+      } else {
+        menu = menus.find(row => keys.includes(normalize(row.module_name)) || keys.includes(normalize(row.menu_link)));
+        if (menu && !allowed(menu)) menu = null;
       }
 
-      if (!hasMenuAccess(menuId, menus, permissions, action)) {
-        return failureResponse(res, {
-          code: 2007,
-          httpStatus: 403,
-          message: `No ${action} permission for menu ${menuId}`
-        });
+      if (!menu) {
+        return failureResponse(res, { code: 2007, httpStatus: 403, message: 'Permission denied' });
       }
 
       req.permissions = permissions;
-      req.permissionMenuId = menuId;
+      req.permissionMenuId = menu.menu_id;
+      req.permissionMenuLink = normalize(menu.menu_link);
       return next();
     } catch (error) {
       return failureResponse(res, {

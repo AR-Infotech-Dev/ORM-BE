@@ -243,7 +243,7 @@ export const generateAutoNumber = async ({
   const sequence = getSequence(lastNumber, normalizedPadding);
   const number = applyFormat({
     format,
-    prefix: normalizedPrefx,
+    prefix: normalizedPrefix,
     date,
     sequence,
     resetKey

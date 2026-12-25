@@ -1,46 +1,46 @@
-import * as CommonModel from '#shared/models/common.model.js';
-import { query, DB_PREFIX } from '#config/database.js';
-import { successResponse, failureResponse } from '#shared/utils/apiResponse.js';
-import { prepareFilterData } from '#shared/utils/filter.builder.js';
-import { toMysqlDateTime } from '#shared/utils/dateTime.js';
-import { buildTablePayload, pickValue } from '#shared/utils/tablePayload.js';
-import { isSuperAdminRole as isSuperAdmin } from '#shared/utils/role.utils.js';
-import { env } from '#config/env.js';
+import * as CommonModel from "#shared/models/common.model.js";
+import { query, DB_PREFIX } from "#config/database.js";
+import { successResponse, failureResponse } from "#shared/utils/apiResponse.js";
+import { prepareFilterData } from "#shared/utils/filter.builder.js";
+import { toMysqlDateTime } from "#shared/utils/dateTime.js";
+import { buildTablePayload, pickValue } from "#shared/utils/tablePayload.js";
+import { isSuperAdminRole as isSuperAdmin } from "#shared/utils/role.utils.js";
+import { env } from "#config/env.js";
 
-const MODULE_TABLE = 'categories';
+const MODULE_TABLE = "categories";
 
 const default_columns = {
   parent_id: {
-    table: 'categories',
-    alias: 'pc',
-    column: 'categoryName',
-    key2: 'category_id',
-    select: ''
+    table: "categories",
+    alias: "pc",
+    column: "categoryName",
+    key2: "category_id",
+    select: ""
   },
   company_id: {
-    table: 'company_master',
-    alias: 'cp',
-    column: 'company_name',
-    key2: 'company_id',
-    select: ''
+    table: "company_master",
+    alias: "cp",
+    column: "company_name",
+    key2: "company_id",
+    select: ""
   }
 };
 
 const custom_columns = {
   // company_id: { table: "company_master", alias: "dc", column: "company_name", key2: "company_id", select: "" },
   created_by: {
-    table: 'users',
-    alias: 'ad',
-    column: 'name',
-    key2: 'user_id',
-    select: ''
+    table: "users",
+    alias: "ad",
+    column: "name",
+    key2: "user_id",
+    select: ""
   },
   modified_by: {
-    table: 'users',
-    alias: 'am',
-    column: 'name',
-    key2: 'user_id',
-    select: ''
+    table: "users",
+    alias: "am",
+    column: "name",
+    key2: "user_id",
+    select: ""
   }
 };
 
@@ -50,19 +50,19 @@ const custom_columns = {
 export const getcategoryDetails = async (req, res) => {
   try {
     const {
-      getAll = 'N',
+      getAll = "N",
       page,
       curpage,
-      category_id = '',
-      is_parent = '',
-      orderBy = 'created_date',
-      order = 'ASC',
-      status = '',
-      parent_id = '',
-      isSub = 'N',
-      childOf = '',
-      is_system = '',
-      searchText = '',
+      category_id = "",
+      is_parent = "",
+      orderBy = "created_date",
+      order = "ASC",
+      status = "",
+      parent_id = "",
+      isSub = "N",
+      childOf = "",
+      is_system = "",
+      searchText = "",
       filters = []
     } = req.body;
 
@@ -76,7 +76,7 @@ export const getcategoryDetails = async (req, res) => {
       other: {
         orderBy,
         order,
-        searchColumns: ['t.categoryName', 't.slug', 't.description']
+        searchColumns: ["t.categoryName", "t.slug", "t.description"]
       },
       default_columns,
       custom_columns
@@ -84,46 +84,46 @@ export const getcategoryDetails = async (req, res) => {
 
     const { select, where, values, join, other } = filterData;
     other.freeTextSearch = searchText;
-    other.searchColumns = ['t.categoryName', 't.slug', 't.description'];
+    other.searchColumns = ["t.categoryName", "t.slug", "t.description"];
 
     if (!isSuperAdmin(req.user) && req.user.company_id) {
-      where.push('t.company_id = ?');
+      where.push("t.company_id = ?");
       values.push(req.user.company_id);
     }
 
     if (category_id) {
-      addInFilter(where, values, 't.category_id', category_id);
+      addInFilter(where, values, "t.category_id", category_id);
     }
 
     if (is_parent) {
-      where.push('t.is_parent = ?');
+      where.push("t.is_parent = ?");
       values.push(is_parent);
     }
 
     if (parent_id) {
-      where.push('t.parent_id = ?');
+      where.push("t.parent_id = ?");
       values.push(parent_id);
     }
 
     if (status) {
-      addInFilter(where, values, 't.status', status);
+      addInFilter(where, values, "t.status", status);
     }
 
     if (is_system) {
-      where.push('t.is_sys_category = ?');
-      values.push('yes');
+      where.push("t.is_sys_category = ?");
+      values.push("yes");
     }
 
-    if (childOf === 'yes' && searchText) {
+    if (childOf === "yes" && searchText) {
       const parentRows = await CommonModel.GetMasterListDetails({
-        select: 't.category_id',
+        select: "t.category_id",
         table: MODULE_TABLE,
-        where: ['t.categoryName = ?'],
+        where: ["t.categoryName = ?"],
         values: [searchText]
       });
 
       if (parentRows.length) {
-        where.push('t.parent_id = ?');
+        where.push("t.parent_id = ?");
         values.push(parentRows[0].category_id);
       }
     }
@@ -139,16 +139,16 @@ export const getcategoryDetails = async (req, res) => {
     const end = Math.min(start + limit, total);
 
     let categoryDetails = [];
-    if (getAll === 'Y') {
+    if (getAll === "Y") {
       categoryDetails = await CommonModel.GetMasterListDetails({
-        select: 't.*',
+        select: "t.*",
         table: MODULE_TABLE,
         where,
         values,
-        other: { orderBy: 't.categories_index', order: 'ASC' }
+        other: { orderBy: "t.categories_index", order: "ASC" }
       });
     } else {
-      const listSelect = select ? `t.*,${select.replace(/^t\.\*,?/, '')}` : 't.*';
+      const listSelect = select ? `t.*,${select.replace(/^t\.\*,?/, "")}` : "t.*";
       categoryDetails = await CommonModel.GetMasterListDetails({
         select: listSelect,
         table: MODULE_TABLE,
@@ -161,7 +161,7 @@ export const getcategoryDetails = async (req, res) => {
       });
     }
 
-    if (isSub === 'Y') {
+    if (isSub === "Y") {
       await addSubLists(categoryDetails);
     } else {
       await addParentMeta(categoryDetails);
@@ -213,7 +213,7 @@ export const categoryMaster = async (req, res) => {
     const { id: category_id = null } = req.params;
 
     switch (method) {
-      case 'PUT': {
+      case "PUT": {
         const payload = buildCategoryPayload(req.body);
         const validationMessage = validateCategoryPayload(payload, true);
         if (validationMessage) {
@@ -225,26 +225,26 @@ export const categoryMaster = async (req, res) => {
         }
 
         const { categoryName, slug, parentSlug } = req.body;
-        const existingRows = await CommonModel.getMasterDetails(MODULE_TABLE, '*', { categoryName, slug });
+        const existingRows = await CommonModel.getMasterDetails(MODULE_TABLE, "*", { categoryName, slug });
 
         if (existingRows.length) {
           return failureResponse(res, {
             code: 2000,
             httpStatus: 409,
-            message: 'Category already exists'
+            message: "Category already exists"
           });
         }
 
         const data = await buildTablePayload(MODULE_TABLE, {
           ...payload,
-          status: req.body.status || 'active',
+          status: req.body.status || "active",
           company_id: req.user.company_id || null,
           created_by: req.user.user_id,
           created_date: toMysqlDateTime()
         });
 
         if (parentSlug) {
-          const parentRows = await CommonModel.getMasterDetails(MODULE_TABLE, '*', { slug: parentSlug });
+          const parentRows = await CommonModel.getMasterDetails(MODULE_TABLE, "*", { slug: parentSlug });
           data.parent_id = parentRows[0]?.category_id || null;
         }
 
@@ -262,7 +262,7 @@ export const categoryMaster = async (req, res) => {
         });
       }
 
-      case 'POST': {
+      case "POST": {
         if (!category_id) {
           return failureResponse(res, {
             code: 2004,
@@ -306,7 +306,7 @@ export const categoryMaster = async (req, res) => {
         });
       }
 
-      case 'GET': {
+      case "GET": {
         if (!category_id) {
           return failureResponse(res, {
             code: 2004,
@@ -314,7 +314,7 @@ export const categoryMaster = async (req, res) => {
           });
         }
 
-        const details = await CommonModel.getMasterDetails(MODULE_TABLE, '*', {
+        const details = await CommonModel.getMasterDetails(MODULE_TABLE, "*", {
           category_id
         });
 
@@ -325,10 +325,10 @@ export const categoryMaster = async (req, res) => {
           });
         }
         let sublist = [];
-        if (details[0].is_parent === 'yes') {
+        if (details[0].is_parent === "yes") {
           sublist = await CommonModel.getMasterDetails(
             MODULE_TABLE,
-            'category_id,categoryName, parent_id,categories_index',
+            "category_id,categoryName, parent_id,categories_index",
             { parent_id: category_id }
           );
           sublist.sort((a, b) => Number(a.categories_index || 0) - Number(b.categories_index || 0));
@@ -363,13 +363,13 @@ export const categoryMaster = async (req, res) => {
 
 export const changeStatus = async (req, res) => {
   try {
-    const { action = '', ids = [] } = req.body;
+    const { action = "", ids = [] } = req.body;
 
-    if (action.trim().toLowerCase() !== 'delete') {
+    if (action.trim().toLowerCase() !== "delete") {
       return failureResponse(res, {
         code: 2000,
         httpStatus: 400,
-        message: 'Invalid action'
+        message: "Invalid action"
       });
     }
 
@@ -377,7 +377,7 @@ export const changeStatus = async (req, res) => {
       return failureResponse(res, {
         code: 2001,
         httpStatus: 400,
-        message: 'ids are required'
+        message: "ids are required"
       });
     }
 
@@ -385,7 +385,7 @@ export const changeStatus = async (req, res) => {
     if (!isSuperAdmin(req.user) && req.user.company_id) {
       where.company_id = req.user.company_id;
     }
-    where.is_sys_category = 'no';
+    where.is_sys_category = "no";
     await CommonModel.deleteMasterDetails({
       table: MODULE_TABLE,
       where
@@ -410,25 +410,25 @@ export const changeStatus = async (req, res) => {
 // ======================================================
 export const getslugList = async (req, res) => {
   try {
-    const { slug = '', status = '', category_id = '', is_parent = '' } = req.body;
+    const { slug = "", status = "", category_id = "", is_parent = "" } = req.body;
     const where = [];
     const values = [];
     const other = {
-      orderBy: 't.categories_index',
-      order: 'ASC'
+      orderBy: "t.categories_index",
+      order: "ASC"
     };
 
-    addInFilter(where, values, 't.status', status);
-    addInFilter(where, values, 't.slug', slug);
-    addInFilter(where, values, 't.category_id', category_id);
+    addInFilter(where, values, "t.status", status);
+    addInFilter(where, values, "t.slug", slug);
+    addInFilter(where, values, "t.category_id", category_id);
 
     if (is_parent) {
-      where.push('t.is_parent = ?');
+      where.push("t.is_parent = ?");
       values.push(is_parent);
     }
 
     const categoryDetails = await CommonModel.GetMasterListDetails({
-      select: 't.category_id,t.slug,t.categoryName,t.parent_id,t.is_parent,t.categories_index',
+      select: "t.category_id,t.slug,t.categoryName,t.parent_id,t.is_parent,t.categories_index",
       table: MODULE_TABLE,
       where,
       values,
@@ -437,10 +437,10 @@ export const getslugList = async (req, res) => {
 
     for (const row of categoryDetails) {
       row.sublist = await CommonModel.GetMasterListDetails({
-        select: 't.category_id,t.slug,t.categoryName,t.parent_id,t.is_parent,t.categories_index,t.cat_color',
+        select: "t.category_id,t.slug,t.categoryName,t.parent_id,t.is_parent,t.categories_index,t.cat_color",
         table: MODULE_TABLE,
-        where: ['t.parent_id = ?', 't.status = ?'],
-        values: [row.category_id, 'active'],
+        where: ["t.parent_id = ?", "t.status = ?"],
+        values: [row.category_id, "active"],
         other
       });
     }
@@ -449,7 +449,7 @@ export const getslugList = async (req, res) => {
       return failureResponse(res, {
         code: 2004,
         httpStatus: 404,
-        message: 'No records found'
+        message: "No records found"
       });
     }
 
@@ -474,13 +474,13 @@ export const getslugList = async (req, res) => {
 // ======================================================
 export const changePosition = async (req, res) => {
   try {
-    const { action = '', parent_id = null, menu_ids = [] } = req.body;
+    const { action = "", parent_id = null, menu_ids = [] } = req.body;
 
-    if (action.trim() !== 'changePositions') {
+    if (action.trim() !== "changePositions") {
       return failureResponse(res, {
         code: 2000,
         httpStatus: 400,
-        message: 'Invalid action'
+        message: "Invalid action"
       });
     }
 
@@ -488,7 +488,7 @@ export const changePosition = async (req, res) => {
       return failureResponse(res, {
         code: 2001,
         httpStatus: 400,
-        message: 'parent_id is required'
+        message: "parent_id is required"
       });
     }
 
@@ -496,7 +496,7 @@ export const changePosition = async (req, res) => {
       return failureResponse(res, {
         code: 2001,
         httpStatus: 400,
-        message: 'menu_ids are required'
+        message: "menu_ids are required"
       });
     }
 
@@ -535,7 +535,7 @@ export const changePosition = async (req, res) => {
 export const categoryIDBySlug = async (req, res) => {
   try {
     const { slug } = req.params;
-    const details = await CommonModel.getMasterDetails(MODULE_TABLE, 'category_id,slug', { slug });
+    const details = await CommonModel.getMasterDetails(MODULE_TABLE, "category_id,slug", { slug });
 
     if (!details.length) {
       return failureResponse(res, {
@@ -565,18 +565,18 @@ export const categoryIDBySlug = async (req, res) => {
 // ======================================================
 export const multiplecategoryChangeStatus = async (req, res) => {
   try {
-    const { action = '', list = [], status = '' } = req.body;
+    const { action = "", list = [], status = "" } = req.body;
     const ids = normalizeIds(list);
 
     if (!ids.length) {
       return failureResponse(res, {
         code: 2001,
         httpStatus: 400,
-        message: 'list is required'
+        message: "list is required"
       });
     }
 
-    if (action.trim() === 'delete') {
+    if (action.trim() === "delete") {
       await CommonModel.deleteMasterDetails({
         table: MODULE_TABLE,
         where: {
@@ -588,7 +588,7 @@ export const multiplecategoryChangeStatus = async (req, res) => {
     }
 
     return successResponse(res, {
-      code: action.trim() === 'delete' ? 1003 : 1002,
+      code: action.trim() === "delete" ? 1003 : 1002,
       httpStatus: 200,
       data: []
     });
@@ -620,11 +620,11 @@ export const categoryUpdate = async (req, res) => {
       return failureResponse(res, {
         code: 2001,
         httpStatus: 400,
-        message: 'data is required'
+        message: "data is required"
       });
     }
 
-    if (typeof data === 'string') {
+    if (typeof data === "string") {
       data = JSON.parse(data);
     }
 
@@ -663,9 +663,9 @@ export const categoryUpdate = async (req, res) => {
 
 const validateCategoryPayload = (body = {}, isCreate = false) => {
   const requiredFields = [
-    ['categoryName', 'Category Name'],
-    ['slug', 'Category Slug'],
-    ['is_parent', 'Category Parent']
+    ["categoryName", "Category Name"],
+    ["slug", "Category Slug"],
+    ["is_parent", "Category Parent"]
   ];
 
   for (const [field, label] of requiredFields) {
@@ -690,7 +690,7 @@ const buildCategoryPayload = (body = {}) => {
   data.cat_color = pickValue(body.cat_color);
   data.status = pickValue(body.status);
 
-  Object.keys(data).forEach(key => {
+  Object.keys(data).forEach((key) => {
     if (data[key] === undefined) {
       delete data[key];
     }
@@ -699,15 +699,15 @@ const buildCategoryPayload = (body = {}) => {
   return data;
 };
 
-const normalizeIds = value => {
+const normalizeIds = (value) => {
   if (Array.isArray(value)) {
     return value;
   }
 
-  if (typeof value === 'string') {
+  if (typeof value === "string") {
     return value
-      .split(',')
-      .map(item => item.trim())
+      .split(",")
+      .map((item) => item.trim())
       .filter(Boolean);
   }
 
@@ -720,12 +720,12 @@ const addInFilter = (where, values, column, rawValue) => {
     return;
   }
 
-  where.push(`${column} IN (${items.map(() => '?').join(',')})`);
+  where.push(`${column} IN (${items.map(() => "?").join(",")})`);
   values.push(...items);
 };
 
-const updateCategoryStatus = async (ids = [], status = '') => {
-  const placeholders = ids.map(() => '?').join(',');
+const updateCategoryStatus = async (ids = [], status = "") => {
+  const placeholders = ids.map(() => "?").join(",");
   const sql = `UPDATE ${DB_PREFIX}${MODULE_TABLE} SET status = ? WHERE category_id IN (${placeholders})`;
   return await query(sql, [status, ...ids]);
 };
@@ -733,35 +733,35 @@ const updateCategoryStatus = async (ids = [], status = '') => {
 const addParentMeta = async (rows = []) => {
   for (const row of rows) {
     if (!row.parent_id) {
-      row.parentCatName = '--';
+      row.parentCatName = "--";
       continue;
     }
 
     const parentRows = await CommonModel.GetMasterListDetails({
-      select: 't.categoryName',
+      select: "t.categoryName",
       table: MODULE_TABLE,
-      where: ['t.category_id = ?'],
+      where: ["t.category_id = ?"],
       values: [row.parent_id],
       other: {
-        orderBy: 't.categories_index',
-        order: 'ASC'
+        orderBy: "t.categories_index",
+        order: "ASC"
       }
     });
 
-    row.parentCatName = parentRows[0]?.categoryName || '--';
+    row.parentCatName = parentRows[0]?.categoryName || "--";
   }
 };
 
 const addSubLists = async (rows = []) => {
   for (const row of rows) {
     row.SubList = await CommonModel.GetMasterListDetails({
-      select: 't.category_id,t.categoryName,t.slug',
+      select: "t.category_id,t.categoryName,t.slug",
       table: MODULE_TABLE,
-      where: ['t.parent_id = ?', 't.status = ?'],
-      values: [row.category_id, 'active'],
+      where: ["t.parent_id = ?", "t.status = ?"],
+      values: [row.category_id, "active"],
       other: {
-        orderBy: 't.categories_index',
-        order: 'ASC'
+        orderBy: "t.categories_index",
+        order: "ASC"
       }
     });
   }

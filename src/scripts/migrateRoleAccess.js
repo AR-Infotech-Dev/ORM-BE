@@ -19,7 +19,7 @@ export async function migrateRoleAccess(connection) {
     const [rows] = await connection.query(`SELECT u.user_id,u.roleID,u.company_id,r.slug,a.permissions
       FROM ${DB_PREFIX}users u JOIN ${DB_PREFIX}user_role_master r ON r.roleID=u.roleID
       LEFT JOIN ${DB_PREFIX}module_access a ON a.user_id=u.user_id AND a.company_id=u.company_id AND a.status='active'
-      WHERE u.status='active' AND r.status='active' AND r.isDelete='N'
+      WHERE u.status='active' AND r.status='active'
       AND (r.company_id=0 OR r.company_id=u.company_id)`);
     const groups = new Map();
     for (const row of rows) {

@@ -1,3 +1,5 @@
+import { applyDealerScope } from '#shared/models/hierarchy.model.js';
+import * as DealerModel from './dealer.model.js';
 import * as CommonModel from '#shared/models/common.model.js';
 import { successResponse, failureResponse } from '#shared/utils/apiResponse.js';
 import { prepareFilterData } from '#shared/utils/filter.builder.js';
@@ -6,9 +8,10 @@ import { validateBody } from '#shared/utils/bodyValidator.js';
 import { isSuperAdminRole as isSuperAdmin, isAdminRole } from '#shared/utils/role.utils.js';
 import { env } from '#config/env.js';
 import { getDbPool } from '#config/database.js';
-import { runWithDb } from '#config/db.context.js';
+import { getActiveDb, runWithDb } from '#config/db.context.js';
 import { getLoginAccess } from '#modules/users/users.controller.js';
 import { generateUsername } from '#shared/utils/userNames.js';
+import { createLedger, getTallyConfig } from '#tally-sync/index.js';
 
 const MODULE_TABLE = 'dealers';
 
@@ -61,6 +64,7 @@ const dealerValidationRules = {
   email: { label: 'E-mail' },
   gstin: { label: 'GST IN', Type: 'varchar' },
   credit_limit: { label: 'Credit limit', type: 'number' },
+  credit_days: { label: 'Credit days' },
   address: { label: 'Address', type: 'varchar' },
   created_date: { label: 'Created date', type: 'number' },
   modified_date: { label: 'Modify date', type: 'number' },
@@ -77,6 +81,7 @@ export const list = async (req, res) => {
   try {
     const {
       page = 1,
+      tab = 'all',
       searchText = '',
       getAll = 'N',
       type = 'list',
@@ -98,39 +103,24 @@ export const list = async (req, res) => {
       default_columns,
       custom_columns
     });
-
     const { select, where, values, join, other } = filterData;
 
-    if (req.user.company_id) {
-      where.push('t.company_id = ?');
-      values.push(req.user.company_id);
-    }
+    await applyDealerScope(req.user, where, values, tab);
 
-    const total = await CommonModel.getCountsByParameter({
-      table: MODULE_TABLE,
-      where,
-      values,
-      join,
-      other
-    });
-    const requestCount = await CommonModel.getCountsByParameter({
-      table: MODULE_TABLE,
-      where: ['t.approval_status = ?', 't.company_id = ?'],
-      values: ['pending', req.user.company_id],
-      join,
-      other
-    });
-
-    const totalPages = Math.ceil(total / limit);
-    const end = Math.min(start + limit, total);
-
-    if (type === 'requests') {
-      where.push('t.approval_status = ?');
-      values.push('pending');
-    } else {
-      where.push('t.approval_status = ?');
-      values.push('approved');
-    }
+    const count = approval =>
+      CommonModel.getCountsByParameter({
+        table: MODULE_TABLE,
+        where: [...where, 't.approval_status = ?'],
+        values: [...values, approval],
+        join,
+        other
+      });
+    const requestCount = await count('pending');
+    const approval = type === 'requests' ? 'pending' : 'approved';
+    const total = approval === 'pending' ? requestCount : await count(approval);
+    where.push('t.approval_status = ?');
+    values.push(approval);
+    console.log(where);
     const dealerDetails = await CommonModel.GetMasterListDetails({
       select,
       table: MODULE_TABLE,
@@ -141,6 +131,8 @@ export const list = async (req, res) => {
       join,
       other
     });
+    const totalPages = Math.ceil(total / limit);
+    const end = Math.min(start + limit, total);
     const data = {
       data: dealerDetails,
       pagination: {
@@ -229,7 +221,7 @@ export const getdealerDetails = async (req, res) => {
         delete data.created_date;
         data.modified_by = req.user.user_id;
         data.modified_date = toMysqlDateTime();
-
+        data.credit_days = String(data.credit_days);
         const where = { dealer_id };
         if (req.user.company_id) {
           where.company_id = req.user.company_id;
@@ -344,118 +336,204 @@ export const changeStatus = async (req, res) => {
     });
   }
 };
+async function sendDealerLedger (dealer) {
+  const creditDays = Number(dealer.credit_days || 0);
+  if (!Number.isInteger(creditDays) || creditDays < 0) throw new Error('Invalid credit days');
+
+  return createLedger({
+    idempotencyKey: `DEALER-${toMysqlDateTime()}-${dealer.dealer_id}`,
+    ledger: {
+      name: dealer.name,
+      alias: '',
+      description: '',
+      parent: 'Sundry Debtors',
+      dealer_code: dealer.code,
+      bill_wise: true,
+      credit_details: {
+        default_credit_period_days: creditDays,
+        check_credit_days_during_voucher_entry: true
+      },
+      mailing_details: {
+        name: dealer.name,
+        address: (dealer.address || '')
+          .split(',')
+          .map(line => line.trim())
+          .filter(Boolean),
+        country: 'India'
+      },
+      tax_details: { pan: dealer.pan_number || '', gstin: dealer.gstin || '' }
+      // opening_balance: {
+      //   amount: dealer.pan_number,
+      //   type: 'Dr'
+      // }
+    }
+  });
+}
+
 export const authoriseUser = async (req, res) => {
+  const dealer_id = req.params.id;
+  const status = String(req.params.approval_status || '')
+    .trim()
+    .toLowerCase();
+  if (!dealer_id || !['approved', 'rejected'].includes(status)) {
+    return failureResponse(res, { code: 2001, httpStatus: 400, message: 'Invalid dealer or approval status' });
+  }
+
+  const isApproving = status === 'approved';
+  const syncLedger = isApproving && getTallyConfig(req.user.company_id).enabled;
+  const where = { dealer_id };
+  if (req.user.company_id) where.company_id = req.user.company_id;
+
   let connection;
   let transactionStarted = false;
+  let dealer;
   try {
-    const { id: dealer_id = null, approval_status = null } = req.params;
-    const isApproving = String(approval_status).trim().toLowerCase() === 'approved';
-    const validationRules = isApproving
-      ? {
-          ...dealerValidationRules,
-          assigned_salesman: {
-            ...dealerValidationRules.assigned_salesman,
-            label: 'Assigned salesman',
-            required: true
-          }
-        }
-      : dealerValidationRules;
-    const validation = validateBody(req.body, validationRules);
-    if (!validation.isValid) {
-      return failureResponse(res, {
-        code: 2001,
-        httpStatus: 400,
-        message: validation.message
-      });
-    }
-    const data = validation.data;
-    connection = await getDbPool().getConnection();
+    connection = await (getActiveDb() || getDbPool()).getConnection();
     await connection.beginTransaction();
     transactionStarted = true;
-    const where = { dealer_id };
-    if (req.user.company_id) {
-      where.company_id = req.user.company_id;
-    }
+    const failure = await runWithDb(connection, async () => {
+      const current = await DealerModel.getDealerForApproval(where);
+      if (!current) return { code: 2004, httpStatus: 404, message: 'Dealer not found' };
+      if (current.approval_status !== 'pending') {
+        return { code: 2001, httpStatus: 409, message: 'Dealer request already processed' };
+      }
 
-    data.modified_by = req.user.user_id;
-    data.modified_date = toMysqlDateTime();
-    data.approval_status = approval_status;
-    const result = await runWithDb(connection, async () => {
+      const rules = isApproving
+        ? { ...dealerValidationRules, assigned_salesman: { label: 'Assigned salesman', required: true } }
+        : dealerValidationRules;
+      const validation = validateBody(req.body || {}, rules);
+      if (!validation.isValid) return { code: 2001, httpStatus: 400, message: validation.message };
+      const data = validation.data;
+      delete data.dealer_id;
+      delete data.company_id;
+      delete data.created_by;
+      delete data.created_date;
+      data.modified_by = req.user.user_id;
+      data.modified_date = toMysqlDateTime();
+      data.approval_status = status;
+
       if (isApproving) {
-        const user_name = generateUsername('DEALER');
-        const getLoginAccessResult = await getLoginAccess({
+        data.code = current.synced_to_tally === 'y' && current.code ? current.code : generateUsername('DEALER');
+        const login = await getLoginAccess({
           data: {
-            ...data,
+            name: data.name,
+            email: data.email ?? current.email,
+            mobile_no: data.mobile ?? current.mobile,
             role_slug: 'dealer',
             reference_module: 'dealer',
-            reference_id: dealer_id,
-            company_id: req.user.company_id,
-            user_name: user_name
+            reference_id: current.dealer_id,
+            company_id: current.company_id,
+            user_name: data.code
           },
           createdBy: req.user.user_id
         });
-        if (!getLoginAccessResult.success) {
+        if (!login.success) {
           return {
-            success: false,
             code: 2009,
-            httpStatus: getLoginAccessResult.httpStatus || 500,
-            message: getLoginAccessResult.message || getLoginAccessResult.error || 'Error while creating login access'
+            httpStatus: login.httpStatus || 500,
+            message: login.message || login.error || 'Error while creating login access'
           };
         }
-        data.user_id = getLoginAccessResult.user_id;
-        data.code = user_name;
+        data.user_id = login.user_id;
       }
-      const result = await CommonModel.updateMasterDetails({
-        table: MODULE_TABLE,
-        data: { ...data },
-        where
-      });
-      if (!result.affectedRows) {
-        return {
-          success: false,
-          code: 2004,
-          httpStatus: 404,
-          message: 'Dealer not found'
-        };
+
+      const result = await CommonModel.updateMasterDetails({ table: MODULE_TABLE, data, where });
+      if (!result.affectedRows) return { code: 2004, httpStatus: 404, message: 'Dealer not found' };
+      if (syncLedger) {
+        [dealer] = await CommonModel.getMasterDetails(MODULE_TABLE, '*', where);
+        if (!dealer) throw new Error('Unable to load approved dealer');
       }
-      return { success: true };
     });
 
-    if (!result.success) {
+    if (failure) {
       await connection.rollback();
       transactionStarted = false;
+      return failureResponse(res, failure);
+    }
+    await connection.commit();
+    transactionStarted = false;
+    return successResponse(res, { code: 1002, httpStatus: 200, data: {} });
+  } catch (error) {
+    console.log(error);
+    if (transactionStarted) await connection.rollback();
+    return failureResponse(res, { code: 2008, httpStatus: 500, message: error.message });
+  } finally {
+    connection?.release();
+  }
+
+  // let message = `Dealer ${status} successfully`;
+  // let tally = null;
+  // if (syncLedger) {
+  //   try {
+  //     const result = await sendDealerLedger(dealer);
+  //     tally = {
+  //       status: result?.status || (result?.success ? 'submitted' : 'unconfirmed'),
+  //       request_id: result?.request_id,
+  //       duplicate: result?.duplicate
+  //     };
+  //     message += `. Tally ledger status: ${tally.status}`;
+  //   } catch (error) {
+  //     tally = { status: 'unconfirmed', code: error.code, request_id: error.requestId };
+  //     message += '. Tally ledger sync could not be confirmed. Check Tally before retrying.';
+  //     console.error('Dealer ledger sync error', { dealer_id, ...tally });
+  //   }
+  // }
+  // return successResponse(res, { code: 1002, httpStatus: 200, message, data: { data } });
+};
+export const syncTally = async (req, res) => {
+  const dealer_id = req.params.id;
+  if (!dealer_id) {
+    return failureResponse(res, { code: 2001, httpStatus: 400, message: 'Invalid dealer id' });
+  }
+
+  const syncLedger = getTallyConfig(req.user.company_id).enabled;
+  if (!syncLedger) {
+    return failureResponse(res, { code: 2001, httpStatus: 400, message: 'Invalid tally syncing is not allowed' });
+  }
+  try {
+    const where = { dealer_id };
+    if (req.user.company_id) where.company_id = req.user.company_id;
+
+    const [dealer] = await CommonModel.getMasterDetails(MODULE_TABLE, '*', where);
+
+    if (!dealer) return { code: 2004, httpStatus: 404, message: 'Dealer not found' };
+
+    if (dealer.synced_to_tally === 'y')
+      return { code: 2001, httpStatus: 409, message: 'Dealer already synced to tally' };
+
+    const tally_result = await sendDealerLedger(dealer);
+    const data = {};
+    data.modified_date = toMysqlDateTime();
+    data.modified_by = req.user.user_id;
+    data.synced_to_tally = tally_result.success ? 'y' : 'n';
+    if (!tally_result.success) {
+      if (tally_result.error_code == 'LEDGER_ALREADY_EXISTS') {
+        data.synced_to_tally = 'y';
+        await CommonModel.updateMasterDetails({ table: MODULE_TABLE, data, where });
+      }
       return failureResponse(res, {
-        code: result.code,
-        httpStatus: result.httpStatus,
-        message: result.message
+        code: 2010,
+        httpStatus: tally_result.type == 'SERVICE_UNAVAILABLE' ? 503 : 500,
+        message: tally_result.message
       });
     }
 
-    await connection.commit();
-    transactionStarted = false;
-    return successResponse(res, {
-      code: 1002,
-      httpStatus: 200,
-      message: `Dealer ${approval_status} successfully`,
-      data: []
-    });
+    const result = await CommonModel.updateMasterDetails({ table: MODULE_TABLE, data, where });
+    if (!result.affectedRows) return { code: 2004, httpStatus: 404, message: 'Dealer not found' };
+    return successResponse(res, { code: 1002, httpStatus: 200, message: 'Ledger Created in tally ', data: { dealer } });
   } catch (error) {
-    if (connection && transactionStarted) {
-      await connection.rollback();
-    }
+    console.error(error);
     return failureResponse(res, {
       code: 2008,
       httpStatus: 500,
       message: error.message
     });
-  } finally {
-    connection?.release();
   }
 };
 
 export const history = async (req, res) => {
   try {
-    const { id:dealer_id = null} = req.params;
+    const { id: dealer_id = null } = req.params;
 
     if (!dealer_id) {
       return failureResponse(res, {
@@ -464,57 +542,8 @@ export const history = async (req, res) => {
         message: 'dealer_id is required'
       });
     }
-    const select = `
-      t.*,
-      cb.name AS changed_by_name,
-      CASE
-        WHEN t.field_name = 'assigned_salesman' THEN COALESCE(as_old.name, t.old_value)
-        ELSE t.old_value
-      END AS old_label,
-      CASE
-        WHEN t.field_name = 'assigned_salesman' THEN COALESCE(as_new.name, t.new_value)
-        ELSE t.new_value
-      END AS new_label`;
-    const join = [
-      {
-        type: 'LEFT JOIN',
-        table: 'users',
-        alias: 'cb',
-        key1: 'changed_by',
-        key2: 'user_id'
-      },
-      {
-        type: 'LEFT JOIN',
-        table: 'users',
-        alias: 'as_new',
-        key1: 'new_value',
-        key2: 'user_id'
-      },
-      {
-        type: 'LEFT JOIN',
-        table: 'users',
-        alias: 'as_old',
-        key1: 'old_value',
-        key2: 'user_id'
-      }
-    ];
+    const rows = await DealerModel.getDealerHistory(dealer_id);
 
-    const where = ['t.dealer_id = ?'];
-    const values = [dealer_id];
-    const other = {
-      orderBy: 'id',
-      order: 'DESC'
-    };
-
-    const rows = await CommonModel.GetMasterListDetails({
-      select,
-      table: 'dealer_history',
-      where,
-      values,
-      join,
-      other
-    });
-    
     return successResponse(res, {
       code: 1004,
       httpStatus: 200,

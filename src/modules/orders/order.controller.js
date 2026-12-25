@@ -97,9 +97,6 @@ export const list = async (req, res) => {
       where.push("t.sales_person = ?");
       values.push(req.user.user_id);
     }
-    console.log("where : ", where);
-    console.log("isSalesmanRole : ", isSalesmanRole(req.user));
-
     const total = await CommonModel.getCountsByParameter({
       table: MODULE_TABLE,
       where,

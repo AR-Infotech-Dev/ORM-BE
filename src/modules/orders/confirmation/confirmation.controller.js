@@ -1,241 +1,38 @@
-﻿import * as CommonModel from "#shared/models/common.model.js";
-import { query, DB_PREFIX } from "#config/database.js";
-import { successResponse, failureResponse } from "#shared/utils/apiResponse.js";
-import { prepareFilterData } from "#shared/utils/filter.builder.js";
-import { toMysqlDateTime } from "#shared/utils/dateTime.js";
+import { saveInvoice } from '../invoice/invoice.model.js';
+import { getTallyConfig } from '#tally-sync/config/tally.config.js';
+import { createSalesInvoice, recordTallyStatus, sendSalesOrder } from './confirmation.tally.js';
+import * as CommonModel from '#shared/models/common.model.js';
+import { successResponse, failureResponse } from '#shared/utils/apiResponse.js';
+import { prepareFilterData } from '#shared/utils/filter.builder.js';
+import { toMysqlDateTime } from '#shared/utils/dateTime.js';
 // import { isSuperAdminRole as isSuperAdmin } from "#shared/utils/role.utils.js";
-import { env } from "#config/env.js";
-import { getApprovalOrder, getApproverSalesPersonIds } from "./confirmation.model.js";
-
-const MODULE_TABLE = "orders";
-const ORDERS_LINE_TABLE = "order_items";
-const default_columns = {};
-const custom_columns = {
-  order_status: {
-    table: "categories",
-    alias: "ct",
-    column: "categoryName",
-    key2: "slug",
-    select: "ct.cat_color as order_status_color"
-  },
-  company_id: {
-    table: "company_master",
-    alias: "dc",
-    column: "company_name",
-    key2: "company_id",
-    select: ""
-  },
-  sales_person: {
-    table: "users",
-    alias: "sp",
-    column: "name",
-    key2: "user_id",
-    select: ""
-  },
-  created_by: {
-    table: "users",
-    alias: "ad",
-    column: "name",
-    key2: "user_id",
-    select: ""
-  },
-  modified_by: {
-    table: "users",
-    alias: "am",
-    column: "name",
-    key2: "user_id",
-    select: ""
-  }
-};
-
-export const allowedConfirmationStatuses = ["waiting", "hold"];
-export const allowedConfirmationActions = ["confirm", "hold", "reject", "send_back", "send-back"];
-
-const getPaginationMeta = ({ total, page, limit, start }) => {
-  const totalPages = Math.ceil(total / limit);
-  const end = Math.min(start + limit, total);
-  return {
-    total,
-    page,
-    limit,
-    totalPages,
-    start: total === 0 ? 0 : start + 1,
-    end
-  };
-};
-
-const getActionConfig = (action = "") => {
-  const normalizedAction = String(action || "")
-    .trim()
-    .toLowerCase()
-    .replace(/-/g, "_");
-  const actionMap = {
-    confirm: {
-      nextStatus: "confirmed",
-      message: "Order confirmed successfully",
-      requireReason: false
-    },
-    hold: {
-      nextStatus: "hold",
-      message: "Order put on hold",
-      requireReason: true
-    },
-    reject: {
-      nextStatus: "rejected",
-      message: "Order rejected",
-      requireReason: true
-    },
-    send_back: {
-      nextStatus: "draft",
-      message: "Order sent back to sales",
-      requireReason: true
-    }
-  };
-
-  return actionMap[normalizedAction] || null;
-};
-
-const buildActionRemarks = ({ currentRemarks = "", nextStatus, remarks = "" }) => {
-  const note = String(remarks || "").trim();
-  if (!note) return currentRemarks || "";
-  return `${currentRemarks || ""}\n[${String(nextStatus).toUpperCase()} ${toMysqlDateTime()}] ${note}`.trim();
-};
-
-const getOrderItems = async (orderId) => {
-  return query(
-    `SELECT oi.*, p.product_name, p.sale_price, p.tax_rate, p.unit, ct.categoryName as product_unit
-     FROM ${DB_PREFIX}${ORDERS_LINE_TABLE} oi
-     LEFT JOIN ${DB_PREFIX}products p ON oi.product_id = p.product_id
-     LEFT JOIN ${DB_PREFIX}categories ct ON p.unit = ct.category_id
-     WHERE oi.order_id = ? 
-     ORDER BY oi.item_id ASC`,
-    [orderId]
-  );
-};
-
-const updateOrderStatus = async ({ req, res, action, ids, remarks }) => {
-  try {
-    const actionConfig = getActionConfig(action);
-    if (!actionConfig) {
-      return failureResponse(res, {
-        code: 2000,
-        httpStatus: 400,
-        message: "Invalid action"
-      });
-    }
-    const orderIds = Array.isArray(ids) && ids.length ? ids : req.params?.id ? [req.params.id] : [];
-    if (!orderIds.length) {
-      return failureResponse(res, {
-        code: 2001,
-        httpStatus: 400,
-        message: "ids are required"
-      });
-    }
-
-    if (actionConfig.requireReason && !String(remarks || "").trim()) {
-      return failureResponse(res, {
-        code: 2001,
-        httpStatus: 400,
-        message: "Reason is required"
-      });
-    }
-
-    if (orderIds.length !== 1) {
-      return failureResponse(res, {
-        code: 2001,
-        httpStatus: 400,
-        message: "Process one order at a time"
-      });
-    }
-
-    const approvalOrder = await getApprovalOrder({
-      orderId: orderIds[0],
-      user: req.user
-    });
-    if (!approvalOrder) {
-      return failureResponse(res, { code: 2004, httpStatus: 404 });
-    }
-
-    const existingOrders = [approvalOrder];
-
-    const invalidOrder = existingOrders.find((order) => !allowedConfirmationStatuses.includes(order.order_status));
-    if (invalidOrder) {
-      return failureResponse(res, {
-        code: 2001,
-        httpStatus: 400,
-        message: "Only waiting/hold orders can be processed from confirmation"
-      });
-    }
-
-    for (const order of existingOrders) {
-      const data = {
-        order_status: actionConfig.nextStatus,
-        remarks: buildActionRemarks({
-          currentRemarks: order.remarks,
-          nextStatus: actionConfig.nextStatus,
-          remarks
-        }),
-        modified_by: req.user.user_id,
-        modified_date: toMysqlDateTime()
-      };
-
-      const updateWhere = { order_id: order.order_id };
-      if (req.user?.company_id) updateWhere.company_id = req.user.company_id;
-      if (action == "confirm") {
-        data["approved_by"] = req.user.user_id;
-        data["approved_date"] = toMysqlDateTime();
-      }
-      await CommonModel.updateMasterDetails({
-        table: MODULE_TABLE,
-        data,
-        where: updateWhere
-      });
-      await CommonModel.saveMasterDetails({
-        table: "order_approval_logs",
-        data: {
-          company_id: order.company_id,
-          order_id: order.order_id,
-          approval_stage: "manager_approval",
-          action,
-          old_status: order.order_status,
-          new_status: actionConfig.nextStatus,
-          action_by: req.user.user_id,
-          remarks: String(remarks || "").trim() || null,
-          action_date: toMysqlDateTime(),
-          status: "active"
-        }
-      });
-    }
-
-    return successResponse(res, {
-      code: 1002,
-      httpStatus: 200,
-      data: {
-        ids: existingOrders.map((order) => order.order_id),
-        order_status: actionConfig.nextStatus
-      },
-      message: actionConfig.message
-    });
-  } catch (error) {
-    console.error(error);
-    return failureResponse(res, {
-      code: 2008,
-      httpStatus: 500,
-      message: error.message
-    });
-  }
-};
+import { env } from '#config/env.js';
+import { getOrderItems, getTallyInvoiceStatus } from '../shared/orders.model.js';
+import { getApproverSalesPersonIds, getApprovalOrder, getDealer, getStockShortages } from '../shared/orders.model.js';
+import {
+  MODULE_TABLE,
+  default_columns,
+  custom_columns,
+  allowedConfirmationStatuses
+} from '../shared/orders.constants.js';
+import { getActionConfig, buildActionRemarks } from '../shared/orders.helper.js';
+import { withTransaction } from '#config/database.js';
+import { buildCreditSnapshot, buildApprovalReasons } from '#modules/dealer/dealer.credit.service.js';
+import { getDealerForUpdate } from '#modules/dealer/dealer.model.js';
+import { reserveStockItems } from '#modules/stock/stock.service.js';
+import { getOrderForUpdate, getOrderItemsForReserve } from '../shared/orders.model.js';
+import { canApproveCompanyOrders } from '../shared/orders.helper.js';
 
 export const list = async (req, res) => {
   try {
     const {
       page = 1,
-      searchText = "",
-      getAll = "N",
-      orderBy = "created_date",
-      order = "DESC",
+      searchText = '',
+      getAll = 'N',
+      orderBy = 'created_date',
+      order = 'DESC',
       filters = [],
-      status = "waiting"
+      status = 'waiting'
     } = req.body || {};
     const limit = env.perPage;
     const currentPage = Number(page) || 1;
@@ -247,7 +44,7 @@ export const list = async (req, res) => {
       other: {
         orderBy,
         order,
-        searchColumns: ["order_no", "dealer_name"]
+        searchColumns: ['order_no', 'dealer_name']
       },
       default_columns,
       custom_columns
@@ -261,23 +58,17 @@ export const list = async (req, res) => {
           code: 1004,
           httpStatus: 200,
           data: {
-            data: [],
-            pagination: getPaginationMeta({
-              total: 0,
-              page: currentPage,
-              limit,
-              start
-            })
+            data: []
           }
         });
       }
-      where.push(`t.sales_person IN (${teamUserIds.map(() => "?").join(",")})`);
+      where.push(`t.sales_person IN (${teamUserIds.map(() => '?').join(',')})`);
       values.push(...teamUserIds);
     }
     where.push("t.status <> 'delete'");
     where.push("t.order_status IN ('waiting','hold')");
     if (company_id) {
-      where.push("t.company_id = ?");
+      where.push('t.company_id = ?');
       values.push(company_id);
     }
 
@@ -288,12 +79,14 @@ export const list = async (req, res) => {
       join,
       other
     });
+    const totalPages = Math.ceil(total / limit);
+    const end = Math.min(start + limit, total);
     const orderList = await CommonModel.GetMasterListDetails({
       select,
       table: MODULE_TABLE,
       where,
       values,
-      limit: getAll === "Y" ? "" : limit,
+      limit: getAll === 'Y' ? '' : limit,
       start,
       join,
       other
@@ -304,12 +97,14 @@ export const list = async (req, res) => {
       httpStatus: 200,
       data: {
         data: orderList,
-        pagination: getPaginationMeta({
+        pagination: {
           total,
           page: currentPage,
           limit,
-          start
-        })
+          totalPages,
+          start: total === 0 ? 0 : start + 1,
+          end
+        }
       }
     });
   } catch (error) {
@@ -317,6 +112,106 @@ export const list = async (req, res) => {
       code: 2008,
       httpStatus: 500,
       message: error.message
+    });
+  }
+};
+
+const updateOrderStatus = async ({ req, res, action, ids, remarks }) => {
+  try {
+    const actionConfig = getActionConfig(action);
+    if (!actionConfig) {
+      return failureResponse(res, {
+        code: 2000,
+        httpStatus: 400,
+        message: 'Invalid action'
+      });
+    }
+    const orderIds = Array.isArray(ids) && ids.length ? ids : req.params?.id ? [req.params.id] : [];
+    if (!orderIds.length) {
+      return failureResponse(res, {
+        code: 2001,
+        httpStatus: 400,
+        message: 'ids are required'
+      });
+    }
+
+    if (actionConfig.requireReason && !String(remarks || '').trim()) {
+      return failureResponse(res, {
+        code: 2001,
+        httpStatus: 400,
+        message: 'Reason/Note is required'
+      });
+    }
+
+    if (orderIds.length !== 1) {
+      return failureResponse(res, {
+        code: 2001,
+        httpStatus: 400,
+        message: 'Process one order at a time'
+      });
+    }
+
+    const orderId = orderIds[0];
+    const company_id = req.user.company_id;
+
+    const tally = getTallyConfig(company_id);
+    const sync = action === 'confirm' && tally.enabled;
+    const salesOrder = sync && tally.onApproval === 'order';
+    const type = salesOrder ? 'Order' : 'Invoice';
+    // scope check (team/company), transaction chya aadhi chalel
+    const approvalOrder = await getApprovalOrder({ orderId, user: req.user });
+    if (!approvalOrder) return failureResponse(res, { code: 2004, httpStatus: 404 });
+
+    await withTransaction(async () => {
+      const order = await getOrderForUpdate({ order_id: orderId, company_id }); // lock + fresh status
+      if (!order || !allowedConfirmationStatuses.includes(order.order_status)) {
+        throw fail('Only waiting/hold orders can be processed from confirmation', 409);
+      }
+
+      if (action === 'confirm') await confirmOrder({ req, order, remarks });
+      const data = {
+        order_status: actionConfig.nextStatus,
+        remarks: buildActionRemarks({ currentRemarks: order.remarks, nextStatus: actionConfig.nextStatus, remarks }),
+        modified_by: req.user.user_id,
+        modified_date: toMysqlDateTime(),
+        ...(action === 'confirm' && { approved_by: req.user.user_id, approved_date: toMysqlDateTime() })
+      };
+      await CommonModel.updateMasterDetails({ table: MODULE_TABLE, data, where: { order_id: orderId, company_id } });
+      if (sync) {
+        if (!salesOrder) await saveInvoice(orderId, req.user, tally.companyId);
+        await recordTallyStatus(type, orderId, req.user.user_id, 'Pending', '', 'Tally Sales ' + type);
+      }
+    });
+
+    let result;
+    if (sync) {
+      result = salesOrder
+        ? { success: await sendSalesOrder(orderId, req.user) }
+        : await createSalesInvoice(orderId, req.user);
+    }
+    const pending = sync && !result?.success;
+
+    return successResponse(res, {
+      code: 1002,
+      httpStatus: 200,
+      data: {
+        ids: orderId,
+        tally_pending: pending,
+        voucher_number: result?.voucher_number || null,
+        order_status: actionConfig.nextStatus
+      },
+      message: pending
+        ? 'Order confirmed. Tally Sales ' + type + ' pending. ' + (result?.error || 'Retry from Order Booking.')
+        : result?.voucher_number
+        ? 'Invoice created in Tally - ' + result.voucher_number
+        : actionConfig.message
+    });
+  } catch (error) {
+    if (!error.httpStatus) console.error(error);
+    return failureResponse(res, {
+      code: error.httpStatus ? 2001 : 2008,
+      httpStatus: error.httpStatus || 500,
+      message: error.httpStatus ? error.message : 'Unable to process this order.'
     });
   }
 };
@@ -337,79 +232,62 @@ export const getDetails = async (req, res) => {
     }
 
     const orderDetails = await CommonModel.GetMasterListDetails({
-      select:
-        "t.*, d.name as dealer_name, d.email as dealer_email, d.mobile as dealer_mobile, d.address as dealer_address, d.code as dealer_code,  d.gstin as dealer_gstin, d.dealer_type, u.name as userName",
+      select: `t.*, JSON_OBJECT( 'dealer_id', d.dealer_id, 'company_id', d.company_id, 'name', d.name, 'code', d.code, 'mobile', d.mobile, 'email', d.email, 'gstin', d.gstin, 'dealer_type', d.dealer_type, 'pan_number', d.pan_number, 'credit_limit', d.credit_limit, 'credit_days', d.credit_days, 'address', d.address, 'assigned_salesman', d.assigned_salesman, 'approval_status', d.approval_status, 'user_id', d.user_id, 'status', d.status,'outstanding_amount', d.outstanding_amount ) AS dealer, u.name AS created_by_name, u.reference_module, rr.roleName, sl.name AS sales_person_name `,
       table: MODULE_TABLE,
-      where: ["t.order_id = ?", "t.status <> 'delete'"],
+      where: ['t.order_id = ?', "t.status <> 'delete'"],
       values: [order_id],
       limit: 1,
       join: [
         {
-          type: "LEFT JOIN",
-          table: "dealers",
-          alias: "d",
-          key1: "dealer_id",
-          key2: "dealer_id",
-          column: "name"
+          type: 'LEFT JOIN',
+          table: 'dealers',
+          alias: 'd',
+          key1: 'dealer_id',
+          key2: 'dealer_id',
+          column: 'name'
         },
-        // {
-        //   type: 'LEFT JOIN',
-        //   table: 'categories',
-        //   alias: 'ct',
-        //   key1: 'order_status',
-        //   key2: 'slug',
-        //   column: 'categoryName'
-        // },
-        // {
-        //   type: 'LEFT JOIN',
-        //   table: 'categories',
-        //   alias: 'cp',
-        //   key1: 'priority',
-        //   key2: 'slug',
-        //   column: 'categoryName'
-        // },
-        // {
-        //   type: 'LEFT JOIN',
-        //   table: 'company_master',
-        //   alias: 'dc',
-        //   key1: 'company_id',
-        //   key2: 'company_id',
-        //   column: 'company_name'
-        // },
         {
-          type: "LEFT JOIN",
-          table: "users",
-          alias: "u",
-          key1: "created_by",
-          key2: "user_id",
-          column: "name"
+          type: 'LEFT JOIN',
+          table: 'users',
+          alias: 'sl',
+          key1: 'sales_person',
+          key2: 'user_id',
+          column: 'name'
+        },
+        {
+          type: 'LEFT JOIN',
+          table: 'users',
+          alias: 'u',
+          key1: 'created_by',
+          key2: 'user_id',
+          column: 'name'
+        },
+        {
+          type: 'LEFT JOIN',
+          table: 'user_role_master',
+          alias: 'rr',
+          key1Alias: 'u',
+          key1: 'roleID',
+          key2: 'roleID'
         }
-        // {
-        //   type: 'LEFT JOIN',
-        //   table: 'users',
-        //   alias: 'ad',
-        //   key1: 'created_by',
-        //   key2: 'user_id',
-        //   column: 'name'
-        // },
-        // {
-        //   type: 'LEFT JOIN',
-        //   table: 'users',
-        //   alias: 'am',
-        //   key1: 'modified_by',
-        //   key2: 'user_id',
-        //   column: 'name'
-        // }
       ]
     });
-    if (!orderDetails.length || orderDetails[0].status === "delete") {
+    if (!orderDetails.length || orderDetails[0].status === 'delete') {
       return failureResponse(res, { code: 2004, httpStatus: 404 });
     }
     const items = await getOrderItems(order_id);
+    const credit = await buildCreditSnapshot({
+      dealer: orderDetails[0].dealer,
+      company_id: orderDetails[0].company_id,
+      order_id: orderDetails[0].order_id,
+      order_total: orderDetails[0].total_amount
+    });
+    const approval_reasons = await buildApprovalReasons({ credit, items, company_id: orderDetails[0].company_id });
+    delete orderDetails[0].dealer;
     return successResponse(res, {
       code: 1004,
       httpStatus: 200,
-      data: { data: { ...orderDetails[0], items } }
+      data: { data: { ...orderDetails[0], items, credit, approval_reasons } }
     });
   } catch (error) {
     return failureResponse(res, {
@@ -422,7 +300,7 @@ export const getDetails = async (req, res) => {
 
 export const changeStatus = async (req, res) => {
   try {
-    const { action = "", ids = [], remarks = "" } = req.body || {};
+    const { action = '', ids = [], remarks = '' } = req.body || {};
     return updateOrderStatus({ req, res, action, ids, remarks });
   } catch (error) {
     return failureResponse(res, {
@@ -432,13 +310,12 @@ export const changeStatus = async (req, res) => {
     });
   }
 };
-
 export const details = getDetails;
 export const confirm = (req, res) =>
   updateOrderStatus({
     req,
     res,
-    action: "confirm",
+    action: 'confirm',
     ids: [req.params.id],
     remarks: req.body?.remarks
   });
@@ -446,7 +323,7 @@ export const hold = (req, res) =>
   updateOrderStatus({
     req,
     res,
-    action: "hold",
+    action: 'hold',
     ids: [req.params.id],
     remarks: req.body?.remarks
   });
@@ -454,7 +331,7 @@ export const reject = (req, res) =>
   updateOrderStatus({
     req,
     res,
-    action: "reject",
+    action: 'reject',
     ids: [req.params.id],
     remarks: req.body?.remarks
   });
@@ -462,7 +339,62 @@ export const sendBack = (req, res) =>
   updateOrderStatus({
     req,
     res,
-    action: "send_back",
+    action: 'send_back',
     ids: [req.params.id],
     remarks: req.body?.remarks
   });
+
+const fail = (message, httpStatus = 400) => Object.assign(new Error(message), { httpStatus });
+
+const confirmOrder = async ({ req, order, remarks }) => {
+  const { company_id, user_id } = req.user;
+  if (Number(order.created_by) === Number(user_id)) throw fail('You cannot approve your own order', 403);
+  const dealer = await getDealerForUpdate({ company_id, dealer_id: order.dealer_id });
+  if (!dealer || dealer.status !== 'active') throw fail('Dealer is not active', 409);
+
+  const credit = await buildCreditSnapshot({
+    dealer,
+    company_id,
+    order_id: order.order_id,
+    order_total: order.total_amount
+  });
+  if (credit.exceeds_credit) {
+    if (!canApproveCompanyOrders(req.user)) throw fail('Only admin can approve orders over the credit limit', 403);
+    if (!String(remarks || '').trim()) throw fail('Note is required to approve over the credit limit', 400);
+  }
+  const items = await getOrderItemsForReserve(order.order_id, company_id);
+  const shortages = await getStockShortages({ company_id, items });
+  if (shortages.length) {
+    const msg = shortages.map(s => `${s.product_name}: available ${s.available}, ordered ${s.ordered}`).join('; ');
+    throw fail(`Insufficient stock. ${msg}`, 409);
+  }
+  await reserveStockItems({ company_id, user_id, order_id: order.order_id, items });
+  return credit;
+};
+
+export const retryTally = async (req, res) => {
+  try {
+    const order = await getApprovalOrder({ orderId: req.params.id, user: req.user });
+    if (
+      !order ||
+      !getTallyConfig(req.user.company_id).enabled ||
+      !['confirmed', 'packed'].includes(order.order_status)
+    ) {
+      return failureResponse(res, { httpStatus: 409, message: 'Order is not eligible for Tally sync.' });
+    }
+    if (!(await getTallyInvoiceStatus(order.order_id))) {
+      if (await sendSalesOrder(order.order_id, req.user))
+        return successResponse(res, { message: 'Sales Order sent to Tally.' });
+      return failureResponse(res, { httpStatus: 409, message: 'Sales Order sync not confirmed.' });
+    }
+    const invoice = await createSalesInvoice(order.order_id, req.user);
+    if (!invoice.success) return failureResponse(res, { httpStatus: 502, message: invoice.error });
+    return successResponse(res, {
+      message: 'Sales Invoice sent to Tally.',
+      data: { voucher_number: invoice.voucher_number }
+    });
+  } catch (error) {
+    console.error(error);
+    return failureResponse(res, { httpStatus: 500, message: 'Unable to retry Tally sync.' });
+  }
+};

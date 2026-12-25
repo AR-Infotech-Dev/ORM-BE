@@ -131,8 +131,6 @@ export const list = async (req, res) => {
       }
     });
   } catch (error) {
-    console.log(error);
-
     return failureResponse(res, {
       code: 2008,
       httpStatus: 500,

@@ -184,7 +184,7 @@ export const GetMasterListDetails = async ({
     sql += ` LIMIT ${safeLimit} OFFSET ${safeStart}`;
   }
 
-  printSql(sql, values)
+  // printSql(sql, values);
 
   const rows = await query(sql, params);
   return rows;
@@ -256,6 +256,7 @@ export const updateMasterDetails = async ({ table = '', data = {}, where = {} } 
   });
 
   const sql = `UPDATE ${DB_PREFIX}${table} SET ${setParts.join(', ')} WHERE ${whereParts.join(' AND ')}`;
+  // printSql(sql, values);
   const result = await query(sql, values);
   return result;
 };
@@ -280,7 +281,7 @@ export const deleteMasterDetails = async ({ table = '', where = {} } = {}) => {
   });
 
   const sql = `DELETE FROM ${DB_PREFIX}${table} WHERE ${whereParts.join(' AND ')}`;
-  printSql(sql, values);
+  // printSql(sql, values);
   const result = await query(sql, values);
   return result;
 };

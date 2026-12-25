@@ -1,7 +1,15 @@
--- Dealer Order Management: Booking -> Manager Approval -> Dispatch
--- Keeps every existing status and adds the rejection state required by approval.
+-- Dealer Order Management: Booking -> Approval -> Packing -> Invoice -> Dispatch
+-- Retains existing order states and includes the packing/invoice lifecycle states.
 ALTER TABLE ab_orders
   MODIFY order_status ENUM(
     'draft', 'waiting', 'hold', 'pending', 'confirmed',
-    'rejected', 'dispatched', 'delivered'
+    'rejected', 'packed', 'invoiced', 'dispatched', 'delivered'
   ) NULL;
+
+INSERT INTO ab_categories (categoryName, slug, is_parent, status, company_id)
+SELECT 'Invoiced', 'invoiced', 'no', 'active', NULL
+WHERE NOT EXISTS (
+  SELECT 1
+  FROM ab_categories
+  WHERE slug = 'invoiced'
+);

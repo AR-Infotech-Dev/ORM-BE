@@ -1,6 +1,6 @@
 import mysql from "mysql2/promise";
 import { env } from "./env.js";
-import { getActiveDb } from "./db.context.js";
+import { getActiveDb, runWithDb } from "./db.context.js";
 
 let pool;
 let tenantDBPools = new Map();
@@ -53,3 +53,23 @@ export async function query(sql, params = []) {
   const [rows] = await activeDb.execute(sql, params);
   return rows;
 }
+
+export const withTransaction = async (callback) => {
+  const db = getActiveDb() || getDbPool();
+  if (typeof db.getConnection !== "function") {
+    return callback();
+  }
+
+  const connection = await db.getConnection();
+  try {
+    await connection.beginTransaction();
+    const result = await runWithDb(connection, callback);
+    await connection.commit();
+    return result;
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
+};

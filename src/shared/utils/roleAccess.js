@@ -20,8 +20,7 @@ export async function getRolePermissions(roleID) {
     JOIN ${DB_PREFIX}user_role_master access_role
       ON access_role.roleID = a.role_id AND access_role.slug = selected_role.slug
     WHERE a.status = 'active' AND selected_role.status = 'active'
-      AND selected_role.isDelete = 'N'
-      AND access_role.status = 'active' AND access_role.isDelete = 'N'
+      AND access_role.status = 'active'
     ORDER BY (a.company_id = 0) DESC, COALESCE(a.modified_date, a.created_date) DESC, a.access_id DESC
     LIMIT 1`,
     [roleID]

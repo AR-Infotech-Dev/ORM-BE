@@ -1,15 +1,19 @@
-import Joi from 'joi';
-import * as CommonModel from '#shared/models/common.model.js';
+import { withTransaction } from '#config/database.js';
 import { env } from '#config/env.js';
-import { successResponse, failureResponse } from '#shared/utils/apiResponse.js';
-import { prepareFilterData } from '#shared/utils/filter.builder.js';
-import { validate } from '#shared/utils/request.validator.js';
+import * as CommonModel from '#shared/models/common.model.js';
+import { failureResponse, successResponse } from '#shared/utils/apiResponse.js';
 import { toMysqlDateTime } from '#shared/utils/dateTime.js';
-import { buildTablePayload } from '#shared/utils/tablePayload.js';
 import { sendEmail } from '#shared/utils/email.js';
-import { renderTemplate } from '#shared/utils/templateMaker.js';
-import { hashPassword, verifyPassword, generatePassword } from '#shared/utils/password.js';
+import { prepareFilterData } from '#shared/utils/filter.builder.js';
+import { generatePassword, hashPassword, verifyPassword } from '#shared/utils/password.js';
+import { validate } from '#shared/utils/request.validator.js';
 import { isSuperAdminRole } from '#shared/utils/role.utils.js';
+import { buildTablePayload } from '#shared/utils/tablePayload.js';
+import { renderTemplate } from '#shared/utils/templateMaker.js';
+import Joi from 'joi';
+import { groupOptions, managerOptions } from './users.model.js';
+import { DB_PREFIX, query } from '#config/database.js';
+
 
 const MODULE_TABLE = 'users';
 
@@ -93,15 +97,7 @@ const custom_columns = {
 
 export const list = async (req, res) => {
   try {
-    const {
-      page = 1,
-      searchText = '',
-      getAll = 'N',
-      orderBy = 'created_date',
-      order = 'DESC',
-      company_id = null,
-      filters
-    } = req.body;
+    const { page = 1, searchText = '', getAll = 'N', orderBy = 'created_date', order = 'DESC', filters } = req.body;
     const limit = env.perPage;
     const currentPage = Number(page) || 1;
     const start = (currentPage - 1) * limit;
@@ -181,7 +177,7 @@ export const list = async (req, res) => {
 };
 export const listNoAuth = async (req, res) => {
   try {
-    const { searchText = '', getAll = 'N', orderBy = 'created_date', order = 'DESC', company_id = null } = req.body;
+    const { searchText = '' } = req.body;
     const text = String(searchText).trim();
     const where = [];
     const values = [];
@@ -243,6 +239,8 @@ export const getAdminDetails = async (req, res) => {
       }
 
       data = result.value;
+      data.company_id ||= req.user.company_id;
+      checkCompany(req.user, data.company_id);
 
       const duplicateCheck = await validateUserDetails(data.email, data.userName, user_id);
 
@@ -264,9 +262,10 @@ export const getAdminDetails = async (req, res) => {
           created_date: toMysqlDateTime()
         });
 
-        const result = await CommonModel.saveMasterDetails({
-          table: MODULE_TABLE,
-          data
+        const result = await withTransaction(async () => {
+          const saved = await CommonModel.saveMasterDetails({ table: MODULE_TABLE, data });
+          await saveGroupMapping(saved.insertId, data, req.body.tally_group);
+          return saved;
         });
 
         const template = await renderTemplate('userAccountCredentials', 'email', {
@@ -323,10 +322,30 @@ export const getAdminDetails = async (req, res) => {
           modified_date: toMysqlDateTime()
         });
 
-        await CommonModel.updateMasterDetails({
-          table: MODULE_TABLE,
-          data,
-          where: { user_id }
+        await withTransaction(async () => {
+          const existing = await CommonModel.getSpecificDetails(
+            MODULE_TABLE,
+            'company_id, roleID, reporting_to, status',
+            { user_id }
+          );
+          checkCompany(req.user, existing?.company_id);
+          const changingCompany = Number(existing.company_id) !== Number(data.company_id);
+          const changingHierarchy =
+            Number(existing.roleID) !== Number(data.roleID) ||
+            Number(existing.reporting_to) !== Number(data.reporting_to) ||
+            existing.status !== data.status;
+          if (changingCompany || (changingHierarchy && req.body.tally_group === undefined)) {
+            const mapped = await CommonModel.getSpecificDetails('tally_groups', 'group_id', {
+              assigned_user_id: user_id
+            });
+            if (mapped)
+              throw Object.assign(new Error('Remove existing Tally groups before changing this user.'), {
+                httpStatus: 409
+              });
+          }
+          delete data.user_id;
+          await CommonModel.updateMasterDetails({ table: MODULE_TABLE, data, where: { user_id } });
+          await saveGroupMapping(user_id, data, req.body.tally_group);
         });
 
         return successResponse(res, {
@@ -373,7 +392,7 @@ export const getAdminDetails = async (req, res) => {
   } catch (error) {
     return failureResponse(res, {
       code: 2008,
-      httpStatus: 500,
+      httpStatus: error.httpStatus || 500,
       message: error.message
     });
   }
@@ -846,3 +865,64 @@ export const getLoginAccess = async ({ mode = 'create', data = {}, user_id = nul
     };
   }
 };
+const fail = message => {
+  throw Object.assign(new Error(message), { httpStatus: 409 });
+};
+
+export function checkCompany (user, companyId) {
+  if (!Number(companyId) || (!isSuperAdminRole(user) && Number(user.company_id) !== Number(companyId))) {
+    fail('Select an accessible company.');
+  }
+}
+
+export async function userGroups (req, res) {
+  try {
+    const { company_id, roleID } = req.body;
+    checkCompany(req.user, company_id);
+    const groups = await groupOptions(company_id, roleID);
+    const managers = groups ? await managerOptions(company_id, req.body.user_id) : [];
+    return successResponse(res, { data: { data: groups, managers } });
+  } catch (error) {
+    return failureResponse(res, {
+      httpStatus: error.httpStatus || 500,
+      message: error.httpStatus ? error.message : 'Unable to load Tally groups. Check the group migration.'
+    });
+  }
+}
+export async function saveGroupMapping (userId, data, selection) {
+  if (selection === undefined) return;
+  if (!Array.isArray(selection) || selection.some(id => !Number.isSafeInteger(id) || id < 1))
+    fail('Invalid group selection.');
+  const groups = await groupOptions(data.company_id, data.roleID, true);
+  const ids = new Set(selection);
+  const manager = Number(data.reporting_to);
+  const [user] = await query(
+    `SELECT reference_module, status FROM ${DB_PREFIX}users WHERE user_id = ? AND company_id = ?`,
+    [userId, data.company_id]
+  );
+  if (!user) fail('User company changed. Reload the form.');
+  if (ids.size && (!groups || user.reference_module === 'dealer' || user.status !== 'active')) {
+    fail('Only active employees can be assigned Tally groups.');
+  }
+  if (!groups) fail('Tally settings changed. Reload the form.');
+  const byId = new Map(groups.map(group => [group.group_id, group]));
+  if (manager) {
+    const managers = await managerOptions(data.company_id, userId);
+    if (!managers.some(row => row.user_id === manager)) fail('Select an active manager outside this reporting chain of subordinates.');
+  }
+  for (const id of ids) {
+    const group = byId.get(id);
+    if (!group || (group.assigned_user_id && group.assigned_user_id !== Number(userId))) {
+      fail('Group unavailable. Refresh the list and try again.');
+    }
+  }
+  for (const group of groups) {
+    const owner = ids.has(group.group_id) ? Number(userId) : null;
+    if (group.assigned_user_id === owner || (!owner && group.assigned_user_id !== Number(userId))) continue;
+    await query(`UPDATE ${DB_PREFIX}tally_groups SET assigned_user_id = ? WHERE group_id = ? AND company_id = ?`, [
+      owner,
+      group.group_id,
+      data.company_id
+    ]);
+  }
+}

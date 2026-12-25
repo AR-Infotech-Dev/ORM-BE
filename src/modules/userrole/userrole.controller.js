@@ -1,12 +1,12 @@
-import * as CommonModel from '#shared/models/common.model.js';
-import { successResponse, failureResponse } from '#shared/utils/apiResponse.js';
-import { prepareFilterData } from '#shared/utils/filter.builder.js';
-import { toMysqlDateTime } from '#shared/utils/dateTime.js';
-import { validateBody } from '#shared/utils/bodyValidator.js';
-import { isSuperAdminRole as isSuperAdmin } from '#shared/utils/role.utils.js';
-import { env } from '#config/env.js';
+import * as CommonModel from "#shared/models/common.model.js";
+import { successResponse, failureResponse } from "#shared/utils/apiResponse.js";
+import { prepareFilterData } from "#shared/utils/filter.builder.js";
+import { toMysqlDateTime } from "#shared/utils/dateTime.js";
+import { validateBody } from "#shared/utils/bodyValidator.js";
+import { isSuperAdminRole as isSuperAdmin } from "#shared/utils/role.utils.js";
+import { env } from "#config/env.js";
 
-const MODULE_TABLE = 'user_role_master';
+const MODULE_TABLE = "user_role_master";
 
 const default_columns = {
   // role: {
@@ -20,47 +20,47 @@ const default_columns = {
 
 const custom_columns = {
   company_id: {
-    table: 'company_master',
-    alias: 'dc',
-    column: 'company_name',
-    key2: 'company_id',
-    select: ''
+    table: "company_master",
+    alias: "dc",
+    column: "company_name",
+    key2: "company_id",
+    select: ""
   },
   created_by: {
-    table: 'users',
-    alias: 'ad',
-    column: 'name',
-    key2: 'user_id',
-    select: ''
+    table: "users",
+    alias: "ad",
+    column: "name",
+    key2: "user_id",
+    select: ""
   },
   modified_by: {
-    table: 'users',
-    alias: 'am',
-    column: 'name',
-    key2: 'user_id',
-    select: ''
+    table: "users",
+    alias: "am",
+    column: "name",
+    key2: "user_id",
+    select: ""
   }
 };
 
 const userroleValidationRules = {
-  roleID: { label: 'Role ID', type: 'number' },
-  roleName: { label: 'Role Name', required: true },
-  isDelete: { label: 'Is Delete', required: true },
-  slug: { label: 'Slug', required: true },
-  company_id: { label: 'Company', type: 'number' },
-  created_by: { label: 'Created By', type: 'number' },
-  modified_by: { label: 'Modified By', type: 'number' },
-  status: { label: 'Status', required: true }
+  roleID: { label: "Role ID", type: "number" },
+  roleName: { label: "Role Name", required: true },
+  isDelete: { label: "Is Delete", required: true },
+  slug: { label: "Slug", required: true },
+  company_id: { label: "Company", type: "number" },
+  created_by: { label: "Created By", type: "number" },
+  modified_by: { label: "Modified By", type: "number" },
+  status: { label: "Status", required: true }
 };
 
 export const list = async (req, res) => {
   try {
     const {
       page = 1,
-      searchText = '',
-      getAll = 'N',
-      orderBy = 'created_date',
-      order = 'DESC',
+      searchText = "",
+      getAll = "N",
+      orderBy = "created_date",
+      order = "DESC",
       filters = []
     } = req.body;
     const limit = env.perPage;
@@ -73,7 +73,7 @@ export const list = async (req, res) => {
       other: {
         orderBy,
         order,
-        searchColumns: ['roleName', 'slug']
+        searchColumns: ["roleName", "slug"]
       },
       default_columns,
       custom_columns
@@ -83,8 +83,8 @@ export const list = async (req, res) => {
     other.order = "'roleID'";
     other.orderBy = "'ASC'";
 
-    where.push('visible_in_list = ?');
-    values.push('y');
+    where.push("visible_in_list = ?");
+    values.push("y");
 
     const total = await CommonModel.getCountsByParameter({
       table: MODULE_TABLE,
@@ -102,7 +102,7 @@ export const list = async (req, res) => {
       table: MODULE_TABLE,
       where,
       values,
-      limit: getAll === 'Y' ? '' : limit,
+      limit: getAll === "Y" ? "" : limit,
       start,
       join,
       other
@@ -138,7 +138,7 @@ export const getUserRoleDetails = async (req, res) => {
     const { id: roleID = null } = req.params;
 
     switch (method) {
-      case 'PUT': {
+      case "PUT": {
         const validation = validateBody(req.body, userroleValidationRules);
         if (!validation.isValid) {
           return failureResponse(res, {
@@ -168,7 +168,7 @@ export const getUserRoleDetails = async (req, res) => {
         });
       }
 
-      case 'POST': {
+      case "POST": {
         if (!roleID) {
           return failureResponse(res, {
             code: 2004,
@@ -217,7 +217,7 @@ export const getUserRoleDetails = async (req, res) => {
         });
       }
 
-      case 'GET': {
+      case "GET": {
         if (!roleID) {
           return failureResponse(res, {
             code: 2004,
@@ -230,7 +230,7 @@ export const getUserRoleDetails = async (req, res) => {
           where.company_id = req.user.company_id;
         }
 
-        const details = await CommonModel.getMasterDetails(MODULE_TABLE, '*', where);
+        const details = await CommonModel.getMasterDetails(MODULE_TABLE, "*", where);
 
         if (!details.length) {
           return failureResponse(res, {
@@ -265,13 +265,13 @@ export const getUserRoleDetails = async (req, res) => {
 
 export const changeStatus = async (req, res) => {
   try {
-    const { action = '', ids = [] } = req.body;
+    const { action = "", ids = [] } = req.body;
 
-    if (action.trim().toLowerCase() !== 'delete') {
+    if (action.trim().toLowerCase() !== "delete") {
       return failureResponse(res, {
         code: 2000,
         httpStatus: 400,
-        message: 'Invalid action'
+        message: "Invalid action"
       });
     }
 
@@ -279,7 +279,7 @@ export const changeStatus = async (req, res) => {
       return failureResponse(res, {
         code: 2001,
         httpStatus: 400,
-        message: 'ids are required'
+        message: "ids are required"
       });
     }
 

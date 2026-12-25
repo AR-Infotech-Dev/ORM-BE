@@ -1,3 +1,6 @@
+import mysql from "mysql2/promise";
+import { withTransaction } from "#config/database.js";
+import { validTallyHost } from "#tally-sync/config/tally.config.js";
 import * as CommonModel from "#shared/models/common.model.js";
 import { successResponse, failureResponse } from "#shared/utils/apiResponse.js";
 import { prepareFilterData } from "#shared/utils/filter.builder.js";
@@ -165,7 +168,7 @@ export const list = async (req, res) => {
       other: {
         orderBy,
         order,
-        searchColumns: ["company_name", "sender_email", "cc_email", "sender_name", "mobile_number", "pan"]
+        searchColumns: ["company_name", "sender_email", "cc_email", "sender_name", "mobile_number", "pan_number"]
       },
       default_columns,
       custom_columns
@@ -179,7 +182,7 @@ export const list = async (req, res) => {
       "t.cc_email",
       "t.sender_name",
       "t.mobile_number",
-      "t.pan"
+      "t.pan_number"
     ];
 
     const total = await CommonModel.getCountsByParameter({
@@ -220,7 +223,7 @@ export const list = async (req, res) => {
       code: 1004,
       httpStatus: 200,
       data: {
-        data: companyDetails,
+        data: companyDetails.map(publicCompany),
         pagination: {
           total,
           page: currentPage,
@@ -770,6 +773,45 @@ export const removeHappyClientLogos = async (req, res) => {
 // ======================================================
 // CREATE / UPDATE / GET SINGLE
 // ======================================================
+function publicCompany({ tally_sync_apikey, ...company }) {
+  return { ...company, has_tally_key: Boolean(tally_sync_apikey) };
+}
+
+async function validateCompany(req, companyId) {
+  const result = validateBody(req.body, companyValidationRules);
+  if (!result.isValid) return result;
+  const { data } = result;
+  const invalid = message => ({ isValid: false, message });
+  if (req.baseUrl?.endsWith("/company-setting") || data.is_tally_sync === undefined) {
+    for (const key of Object.keys(data)) {
+      if (key === "is_tally_sync" || key.startsWith("tally_sync_")) delete data[key];
+    }
+    return result;
+  }
+  if (data.tally_sync_on_approval && !["invoice", "order"].includes(data.tally_sync_on_approval)) {
+    return invalid("Select Sales Invoice or Sales Order");
+  }
+  if (data.tally_sync_host) {
+    if (!validTallyHost(data.tally_sync_host)) return invalid("Enter an allowed Tally host, including http:// or https://");
+    data.tally_sync_host = new URL(data.tally_sync_host).origin;
+  }
+  if (data.tally_sync_api_path && !/^\/[a-zA-Z0-9_/-]+$/.test(data.tally_sync_api_path)) {
+    return invalid("Enter an API path such as /api/v1");
+  }
+  if (companyId) data.tally_sync_orm_company_id = Number(companyId);
+  if (![0, 1].includes(data.is_tally_sync)) return invalid("Invalid Tally sync option");
+  if (!data.is_tally_sync && !data.tally_sync_host) return result;
+  if (data.is_tally_sync && (!data.tally_sync_host || !data.tally_sync_client_id || !data.tally_sync_company_id || !data.tally_sync_api_path)) {
+    return invalid("Complete all Tally sync settings");
+  }
+  if (!data.tally_sync_apikey) {
+    const saved = companyId && await CommonModel.getSpecificDetails(MODULE_TABLE,
+      "tally_sync_host, tally_sync_apikey IS NOT NULL AND tally_sync_apikey <> '' AS has_key", { company_id: companyId });
+    if ((saved?.has_key && saved.tally_sync_host !== data.tally_sync_host) || (data.is_tally_sync && !saved?.has_key)) return invalid("Enter the Tally API key for this host");
+  }
+  return result;
+}
+
 export const getCompanyDetails = async (req, res) => {
   try {
     const method = req.method.toUpperCase();
@@ -777,7 +819,7 @@ export const getCompanyDetails = async (req, res) => {
 
     switch (method) {
       case "PUT": {
-        const validation = validateBody(req.body, companyValidationRules);
+        const validation = await validateCompany(req, company_id);
         if (!validation.isValid) {
           return failureResponse(res, {
             code: 2001,
@@ -787,13 +829,17 @@ export const getCompanyDetails = async (req, res) => {
         }
         const data = validation.data;
         delete data.company_id;
-        delete data.dispatch_last_number;
         data.created_by = req.user.user_id;
         data.created_date = toMysqlDateTime();
         data.status = data.status || "active";
-        const result = await CommonModel.saveMasterDetails({
-          table: MODULE_TABLE,
-          data
+        const result = await withTransaction(async () => {
+          const saved = await CommonModel.saveMasterDetails({ table: MODULE_TABLE, data });
+          await CommonModel.updateMasterDetails({
+            table: MODULE_TABLE,
+            data: { tally_sync_orm_company_id: saved.insertId },
+            where: { company_id: saved.insertId }
+          });
+          return saved;
         });
 
         clearCompanyMailerCache(result.insertId);
@@ -812,7 +858,7 @@ export const getCompanyDetails = async (req, res) => {
             httpStatus: 404
           });
         }
-        const validation = validateBody(req.body, companyValidationRules);
+        const validation = await validateCompany(req, company_id);
         if (!validation.isValid) {
           return failureResponse(res, {
             code: 2001,
@@ -824,7 +870,6 @@ export const getCompanyDetails = async (req, res) => {
         delete data.company_id;
         delete data.created_by;
         delete data.created_date;
-        delete data.dispatch_last_number;
         data.modified_by = req.user.user_id;
         data.modified_date = toMysqlDateTime();
 
@@ -870,7 +915,7 @@ export const getCompanyDetails = async (req, res) => {
           code: 1004,
           httpStatus: 200,
           data: {
-            data: details[0]
+            data: publicCompany(details[0])
           }
         });
       }
@@ -981,7 +1026,17 @@ export const exportCompanyDb = async (req, res) => {
 
     for (const [table, where] of dumps) {
       fs.appendFileSync(outputFile, `\n-- ${env.dbPrefix}${table}\n`);
-      await dumpTable({ table, where, outputFile });
+      if (table === MODULE_TABLE) {
+        await dumpTable({ table, where: "1 = 0", outputFile });
+        const company = await CommonModel.getSpecificDetails(table, "*", { company_id: companyId });
+        if (company) {
+          delete company.tally_sync_apikey;
+          company.is_tally_sync = 0;
+          fs.appendFileSync(outputFile, mysql.format("INSERT INTO ?? SET ?;\n", [env.dbPrefix + table, company]));
+        }
+      } else {
+        await dumpTable({ table, where, outputFile });
+      }
     }
 
     fs.appendFileSync(outputFile, `\nSET FOREIGN_KEY_CHECKS=1;\n`);

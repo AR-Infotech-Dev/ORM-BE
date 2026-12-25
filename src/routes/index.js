@@ -29,7 +29,7 @@ router.use("/system", verifyToken, systemRoutes);
 router.use("/menus", verifyToken, menuRoutes);
 router.use("/categories", verifyToken, categoryRoutes);
 router.use("/companies", verifyToken, companyRoutes);
-router.use("/company-setting", verifyToken, companySettingRoutes);
+router.use("/application-setting", verifyToken, companySettingRoutes);
 router.use("/permissions", verifyToken, moduleAccessRoutes);
 router.use("/notifications", verifyToken, notificationRoutes);
 router.use("/user-roles", verifyToken, userroleRoutes);

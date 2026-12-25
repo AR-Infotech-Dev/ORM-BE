@@ -9,6 +9,7 @@
     "#modules/*": "./src/modules/*",
     "#routes/*": "./src/routes/*",
     "#shared/*": "./src/shared/*",
+    "#tally-sync/*": "./src/tally-sync/*",
     "#socket/*": "./src/socket/*",
     "#templates/*": "./src/templates/*"
   },

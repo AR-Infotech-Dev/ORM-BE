@@ -131,8 +131,6 @@ export const login = async (req, res) => {
     // ===============================
     // GENERATE TOKEN
     // ===============================
-    const clinic_id = user.clinic_id || null;
-    const clinic_name = user.clinic_name || null;
     const activeSessionId = createActiveSessionId();
     await setActiveSessionId(user.user_id, activeSessionId, isMobile);
 
@@ -142,8 +140,8 @@ export const login = async (req, res) => {
         username: user.userName,
         roleID: user.roleID,
         role_slug: user.role_slug,
-        clinic_id: clinic_id,
-        clinic_name: clinic_name,
+        reference_module: user.reference_module,
+        reference_id: user.reference_id,
         active_session_id: activeSessionId
       },
       env.jwtSecret,
@@ -168,8 +166,8 @@ export const login = async (req, res) => {
             roleID: user.roleID,
             company_id: user.company_id || null,
             company_name: user.company_name || null,
-            clinic_id: clinic_id,
-            clinic_name: clinic_name,
+            reference_module: user.reference_module,
+            reference_id: user.reference_id,
             role_slug: user.role_slug
           }
         },
@@ -194,8 +192,8 @@ export const login = async (req, res) => {
           roleID: user.roleID,
           company_id: user.company_id || null,
           company_name: user.company_name || null,
-          clinic_id: clinic_id,
-          clinic_name: clinic_name,
+          reference_module: user.reference_module,
+          reference_id: user.reference_id,
           role_slug: user.role_slug
         }
       },

@@ -7,7 +7,7 @@ import { query, DB_PREFIX } from "#config/database.js";
 // ===================================
 export const verifyUserDetails = async (userName) => {
   const sql = `
-    SELECT t.*, r.slug AS role_slug, cn.company_name as company_name,t.company_id 
+    SELECT t.*, r.slug AS role_slug, cn.company_name as company_name,t.company_id,t.reference_id,t.reference_module
     FROM ${DB_PREFIX}users AS t
     LEFT JOIN ${DB_PREFIX}user_role_master as r ON t.roleID = r.roleID
     LEFT JOIN ${DB_PREFIX}company_master as cn ON t.company_id = cn.company_id
@@ -22,7 +22,7 @@ export const verifyUserDetails = async (userName) => {
 };
 
 export const findActiveUserByGoogleEmail = async (email) => {
-  const sql = `SELECT t.*, r.slug AS role_slug, cn.company_name
+  const sql = `SELECT t.*, r.slug AS role_slug, cn.company_name,t.reference_id,t.reference_module
     FROM ${DB_PREFIX}users t
     LEFT JOIN ${DB_PREFIX}user_role_master r ON t.roleID = r.roleID
     LEFT JOIN ${DB_PREFIX}company_master cn ON t.company_id = cn.company_id

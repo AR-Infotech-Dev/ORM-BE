@@ -522,7 +522,6 @@ export const startProduction = async (req, res) => {
       },
       where
     });
-    console.log("result :", result);
     if (!result.affectedRows) return failureResponse(res, { code: 2004, httpStatus: 404 });
     return successResponse(res, {
       code: 1002,
@@ -531,8 +530,6 @@ export const startProduction = async (req, res) => {
       message: "Production started successfully"
     });
   } catch (error) {
-    console.log(error);
-
     return failureResponse(res, {
       code: 2008,
       httpStatus: 500,

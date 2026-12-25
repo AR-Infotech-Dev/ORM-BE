@@ -83,11 +83,13 @@ Handlebars.registerHelper("joinField", (arr, field, separator = ",") => {
 
 export const renderTemplate = async (name, type, data = {}) => {
   const folderMap = {
+    pdf: "pdfs",
     email: "emails",
     excel: "excels",
     preview: "previews"
   };
   const extensionMap = {
+    pdf: ".template.hbs",
     email: ".email.hbs",
     excel: ".excel.hbs",
     preview: ".preview.hbs"
