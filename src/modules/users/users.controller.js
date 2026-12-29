@@ -1,21 +1,20 @@
-import { withTransaction } from '#config/database.js';
-import { env } from '#config/env.js';
-import * as CommonModel from '#shared/models/common.model.js';
-import { failureResponse, successResponse } from '#shared/utils/apiResponse.js';
-import { toMysqlDateTime } from '#shared/utils/dateTime.js';
-import { sendEmail } from '#shared/utils/email.js';
-import { prepareFilterData } from '#shared/utils/filter.builder.js';
-import { generatePassword, hashPassword, verifyPassword } from '#shared/utils/password.js';
-import { validate } from '#shared/utils/request.validator.js';
-import { isSuperAdminRole } from '#shared/utils/role.utils.js';
-import { buildTablePayload } from '#shared/utils/tablePayload.js';
-import { renderTemplate } from '#shared/utils/templateMaker.js';
-import Joi from 'joi';
-import { groupOptions, managerOptions } from './users.model.js';
-import { DB_PREFIX, query } from '#config/database.js';
+import { withTransaction } from "#config/database.js";
+import { env } from "#config/env.js";
+import * as CommonModel from "#shared/models/common.model.js";
+import { failureResponse, successResponse } from "#shared/utils/apiResponse.js";
+import { toMysqlDateTime } from "#shared/utils/dateTime.js";
+import { sendEmail } from "#shared/utils/email.js";
+import { prepareFilterData } from "#shared/utils/filter.builder.js";
+import { generatePassword, hashPassword, verifyPassword } from "#shared/utils/password.js";
+import { validate } from "#shared/utils/request.validator.js";
+import { isSuperAdminRole } from "#shared/utils/role.utils.js";
+import { buildTablePayload } from "#shared/utils/tablePayload.js";
+import { renderTemplate } from "#shared/utils/templateMaker.js";
+import Joi from "joi";
+import { groupOptions, managerOptions } from "./users.model.js";
+import { DB_PREFIX, query } from "#config/database.js";
 
-
-const MODULE_TABLE = 'users';
+const MODULE_TABLE = "users";
 
 const sanitizeSqlPayload = (payload = {}) =>
   Object.entries(payload).reduce((data, [key, value]) => {
@@ -27,24 +26,24 @@ const userSchema = Joi.object({
   user_id: Joi.number().integer().positive().allow(null),
   name: Joi.string().required(),
   default_company: Joi.number().allow(null).default(null),
-  time_zone: Joi.string().allow('', null),
+  time_zone: Joi.string().allow("", null),
   company_id: Joi.number().integer().allow(null),
   reporting_to: Joi.number().integer().allow(null),
   userName: Joi.string().required(),
   email: Joi.string().email().required(),
-  isEmailSend: Joi.string().valid('yes', 'no').default('no'),
-  password: Joi.string().allow('', null),
+  isEmailSend: Joi.string().valid("yes", "no").default("no"),
+  password: Joi.string().allow("", null),
   roleID: Joi.number().integer().required(),
-  address: Joi.string().allow('', null),
-  contactNo: Joi.string().allow('', null),
-  whatsappNo: Joi.string().allow('', null),
+  address: Joi.string().allow("", null),
+  contactNo: Joi.string().allow("", null),
+  whatsappNo: Joi.string().allow("", null),
   dateOfBirth: Joi.date().allow(null),
-  photo: Joi.string().allow('', null),
-  country_code: Joi.string().allow('', null),
-  otp: Joi.any().allow('', null),
-  reference_module: Joi.any().allow('', null),
-  reference_id: Joi.any().allow('', null),
-  isVerified: Joi.string().valid('Y', 'N').default('N'),
+  photo: Joi.string().allow("", null),
+  country_code: Joi.string().allow("", null),
+  otp: Joi.any().allow("", null),
+  reference_module: Joi.any().allow("", null),
+  reference_id: Joi.any().allow("", null),
+  isVerified: Joi.string().valid("Y", "N").default("N"),
   lastLogin: Joi.date().allow(null),
   otp_exp_time: Joi.date().allow(null),
   active_session_id: Joi.string().allow(null),
@@ -53,58 +52,58 @@ const userSchema = Joi.object({
   modified_date: Joi.date().allow(null),
   created_by: Joi.number().integer().allow(null),
   modified_by: Joi.number().integer().allow(null),
-  status: Joi.string().default('active')
+  status: Joi.string().default("active")
 });
 const default_columns = {
   roleID: {
-    table: 'user_role_master',
-    alias: 'r',
-    column: 'roleName',
-    key2: 'roleID',
-    select: ''
+    table: "user_role_master",
+    alias: "r",
+    column: "roleName",
+    key2: "roleID",
+    select: ""
   },
   company_id: {
-    table: 'company_master',
-    alias: 'dc',
-    column: 'company_name',
-    key2: 'company_id',
-    select: ''
+    table: "company_master",
+    alias: "dc",
+    column: "company_name",
+    key2: "company_id",
+    select: ""
   },
   reporting_to: {
-    table: 'users',
-    alias: 'rt',
-    column: 'name',
-    key2: 'user_id',
-    select: ''
+    table: "users",
+    alias: "rt",
+    column: "name",
+    key2: "user_id",
+    select: ""
   }
 };
 const custom_columns = {
   modified_by: {
-    table: 'users',
-    alias: 'am',
-    column: 'name',
-    key2: 'user_id',
-    select: ''
+    table: "users",
+    alias: "am",
+    column: "name",
+    key2: "user_id",
+    select: ""
   },
   created_by: {
-    table: 'users',
-    alias: 'ad',
-    column: 'name',
-    key2: 'user_id',
-    select: ''
+    table: "users",
+    alias: "ad",
+    column: "name",
+    key2: "user_id",
+    select: ""
   }
 };
 
 export const list = async (req, res) => {
   try {
-    const { page = 1, searchText = '', getAll = 'N', orderBy = 'created_date', order = 'DESC', filters } = req.body;
+    const { page = 1, searchText = "", getAll = "N", orderBy = "created_date", order = "DESC", filters } = req.body;
     const limit = env.perPage;
     const currentPage = Number(page) || 1;
     const start = (currentPage - 1) * limit;
     const other1 = {
       orderBy,
       order,
-      searchColumns: ['ad.name', 'am.name', 'r.roleName', 't.userName', 't.email']
+      searchColumns: ["ad.name", "am.name", "r.roleName", "t.userName", "t.email"]
     };
     const filterData = prepareFilterData({
       filters,
@@ -115,8 +114,8 @@ export const list = async (req, res) => {
     });
     const { select, where, values, join, other } = filterData;
     // HIDE SUPER ADMIN FROM LIST
-    where.push('r.slug != ?');
-    values.push('super_admin');
+    where.push("r.slug != ?");
+    values.push("super_admin");
 
     const total = await CommonModel.getCountsByParameter({
       table: MODULE_TABLE,
@@ -130,7 +129,7 @@ export const list = async (req, res) => {
     let end = start + limit;
     if (end > total) end = total;
     let data = [];
-    if (getAll === 'Y') {
+    if (getAll === "Y") {
       data = await CommonModel.GetMasterListDetails({
         select,
         table: MODULE_TABLE,
@@ -177,13 +176,13 @@ export const list = async (req, res) => {
 };
 export const listNoAuth = async (req, res) => {
   try {
-    const { searchText = '' } = req.body;
+    const { searchText = "" } = req.body;
     const text = String(searchText).trim();
     const where = [];
     const values = [];
-    const list = 'name, user_id, company_id, email, roleID ';
+    const list = "name, user_id, company_id, email, roleID ";
     const isCompanyWise = true;
-    const wherec = 'name';
+    const wherec = "name";
 
     if (text) {
       where.push(`t.${wherec} LIKE ?`);
@@ -227,14 +226,14 @@ export const getAdminDetails = async (req, res) => {
     delete body.alive_data;
 
     let data = {};
-    if (method !== 'GET') {
+    if (method !== "GET") {
       const result = validate(userSchema, body);
 
       if (!result.isValid) {
         return failureResponse(res, {
           code: 2004,
           httpStatus: 404,
-          message: result.message.replace(/"/g, '')
+          message: result.message.replace(/"/g, "")
         });
       }
 
@@ -250,7 +249,7 @@ export const getAdminDetails = async (req, res) => {
     }
 
     switch (method) {
-      case 'PUT': {
+      case "PUT": {
         const plainPassword = data.password;
         if (plainPassword) {
           data.password = await hashPassword(plainPassword);
@@ -268,7 +267,7 @@ export const getAdminDetails = async (req, res) => {
           return saved;
         });
 
-        const template = await renderTemplate('userAccountCredentials', 'email', {
+        const template = await renderTemplate("userAccountCredentials", "email", {
           name: data.name,
           userName: data.userName,
           password: plainPassword,
@@ -276,9 +275,9 @@ export const getAdminDetails = async (req, res) => {
         });
         const { success, error } = await sendEmail({
           to: data.email,
-          subject: 'User Login Credentials',
+          subject: "User Login Credentials",
           html: template,
-          text: '',
+          text: "",
           company_id: data.company_id || req.user.company_id
         });
         if (!success) {
@@ -298,7 +297,7 @@ export const getAdminDetails = async (req, res) => {
         });
       }
 
-      case 'POST': {
+      case "POST": {
         if (!user_id) {
           return failureResponse(res, {
             code: 2004,
@@ -325,7 +324,7 @@ export const getAdminDetails = async (req, res) => {
         await withTransaction(async () => {
           const existing = await CommonModel.getSpecificDetails(
             MODULE_TABLE,
-            'company_id, roleID, reporting_to, status',
+            "company_id, roleID, reporting_to, status",
             { user_id }
           );
           checkCompany(req.user, existing?.company_id);
@@ -335,11 +334,11 @@ export const getAdminDetails = async (req, res) => {
             Number(existing.reporting_to) !== Number(data.reporting_to) ||
             existing.status !== data.status;
           if (changingCompany || (changingHierarchy && req.body.tally_group === undefined)) {
-            const mapped = await CommonModel.getSpecificDetails('tally_groups', 'group_id', {
+            const mapped = await CommonModel.getSpecificDetails("tally_groups", "group_id", {
               assigned_user_id: user_id
             });
             if (mapped)
-              throw Object.assign(new Error('Remove existing Tally groups before changing this user.'), {
+              throw Object.assign(new Error("Remove existing Tally groups before changing this user."), {
                 httpStatus: 409
               });
           }
@@ -355,7 +354,7 @@ export const getAdminDetails = async (req, res) => {
         });
       }
 
-      case 'GET': {
+      case "GET": {
         if (!user_id) {
           return failureResponse(res, {
             code: 2004,
@@ -363,7 +362,7 @@ export const getAdminDetails = async (req, res) => {
           });
         }
 
-        const details = await CommonModel.getMasterDetails(MODULE_TABLE, '*', {
+        const details = await CommonModel.getMasterDetails(MODULE_TABLE, "*", {
           user_id
         });
 
@@ -399,10 +398,10 @@ export const getAdminDetails = async (req, res) => {
 };
 export const changeStatus = async (req, res) => {
   try {
-    const { action = '', ids = [], status = 'active' } = req.body;
+    const { action = "", ids = [], status = "active" } = req.body;
 
     switch (action.trim().toLowerCase()) {
-      case 'delete':
+      case "delete":
         await CommonModel.deleteMasterDetails({
           table: MODULE_TABLE,
           where: { user_id: ids }
@@ -414,7 +413,7 @@ export const changeStatus = async (req, res) => {
           data: []
         });
 
-      case 'changestatus':
+      case "changestatus":
         await CommonModel.changeMasterStatus(MODULE_TABLE, status, ids);
 
         return successResponse(res, {
@@ -446,15 +445,15 @@ export const updateStatus = async (req, res) => {
       return failureResponse(res, {
         code: 2004,
         httpStatus: 404,
-        message: 'User not found'
+        message: "User not found"
       });
     }
 
-    if (status === undefined || status === '') {
+    if (status === undefined || status === "") {
       return failureResponse(res, {
         code: 2001,
         httpStatus: 400,
-        message: 'Status are required'
+        message: "Status are required"
       });
     }
 
@@ -475,14 +474,14 @@ export const updateStatus = async (req, res) => {
       return failureResponse(res, {
         code: 2004,
         httpStatus: 404,
-        message: 'User not found'
+        message: "User not found"
       });
     }
 
     return successResponse(res, {
       code: 1002,
       httpStatus: 200,
-      message: 'Status updated successfully',
+      message: "Status updated successfully",
       data: []
     });
   } catch (error) {
@@ -501,7 +500,7 @@ export const getProfile = async (req, res) => {
       return failureResponse(res, {
         code: 2004,
         httpStatus: 404,
-        message: 'User not found'
+        message: "User not found"
       });
     }
 
@@ -526,22 +525,22 @@ export const getProfile = async (req, res) => {
         t.lastLogin
       `,
       table: MODULE_TABLE,
-      where: ['t.user_id = ?'],
+      where: ["t.user_id = ?"],
       values: [user_id],
       join: [
         {
-          type: 'LEFT JOIN',
-          table: 'user_role_master',
-          alias: 'r',
-          key1: 'roleID',
-          key2: 'roleID'
+          type: "LEFT JOIN",
+          table: "user_role_master",
+          alias: "r",
+          key1: "roleID",
+          key2: "roleID"
         },
         {
-          type: 'LEFT JOIN',
-          table: 'company_master',
-          alias: 'cm',
-          key1: 'company_id',
-          key2: 'company_id'
+          type: "LEFT JOIN",
+          table: "company_master",
+          alias: "cm",
+          key1: "company_id",
+          key2: "company_id"
         }
       ]
     });
@@ -550,7 +549,7 @@ export const getProfile = async (req, res) => {
       return failureResponse(res, {
         code: 2004,
         httpStatus: 404,
-        message: 'User not found'
+        message: "User not found"
       });
     }
 
@@ -576,7 +575,7 @@ export const updateProfile = async (req, res) => {
       return failureResponse(res, {
         code: 2004,
         httpStatus: 404,
-        message: 'User not found'
+        message: "User not found"
       });
     }
     const editableData = {
@@ -588,9 +587,9 @@ export const updateProfile = async (req, res) => {
     };
     const profileSchema = Joi.object({
       email: Joi.string().email().required(),
-      dateOfBirth: Joi.string().allow('', null),
-      whatsappNo: Joi.string().allow('', null),
-      address: Joi.string().allow('', null),
+      dateOfBirth: Joi.string().allow("", null),
+      whatsappNo: Joi.string().allow("", null),
+      address: Joi.string().allow("", null),
       userName: Joi.string().trim().min(3).required()
     });
     const result = validate(profileSchema, editableData);
@@ -598,7 +597,7 @@ export const updateProfile = async (req, res) => {
       return failureResponse(res, {
         code: 2001,
         httpStatus: 400,
-        message: result.message.replace(/"/g, '')
+        message: result.message.replace(/"/g, "")
       });
     }
     const duplicateCheck = await validateUserDetails(result.value.email, result.value.userName, user_id);
@@ -614,13 +613,13 @@ export const updateProfile = async (req, res) => {
       },
       where: { user_id }
     });
-    const updatedRows = await CommonModel.getMasterDetails(MODULE_TABLE, '*', {
+    const updatedRows = await CommonModel.getMasterDetails(MODULE_TABLE, "*", {
       user_id
     });
     return successResponse(res, {
       code: 1002,
       httpStatus: 200,
-      message: 'Profile updated successfully',
+      message: "Profile updated successfully",
       data: {
         data: updatedRows[0] || result.value
       }
@@ -646,7 +645,7 @@ export const changeProfilePassword = async (req, res) => {
       return failureResponse(res, {
         code: 2004,
         httpStatus: 404,
-        message: 'User not found'
+        message: "User not found"
       });
     }
 
@@ -654,7 +653,7 @@ export const changeProfilePassword = async (req, res) => {
       return failureResponse(res, {
         code: 2001,
         httpStatus: 400,
-        message: 'Current password, new password and confirm password are required'
+        message: "Current password, new password and confirm password are required"
       });
     }
 
@@ -662,7 +661,7 @@ export const changeProfilePassword = async (req, res) => {
       return failureResponse(res, {
         code: 2001,
         httpStatus: 400,
-        message: 'New password must be at least 6 characters'
+        message: "New password must be at least 6 characters"
       });
     }
 
@@ -670,18 +669,18 @@ export const changeProfilePassword = async (req, res) => {
       return failureResponse(res, {
         code: 2001,
         httpStatus: 400,
-        message: 'New password and confirm password must match'
+        message: "New password and confirm password must match"
       });
     }
 
-    const rows = await CommonModel.getMasterDetails(MODULE_TABLE, 'user_id, password', { user_id });
+    const rows = await CommonModel.getMasterDetails(MODULE_TABLE, "user_id, password", { user_id });
     const user = rows[0];
 
     if (!user) {
       return failureResponse(res, {
         code: 2004,
         httpStatus: 404,
-        message: 'User not found'
+        message: "User not found"
       });
     }
 
@@ -691,7 +690,7 @@ export const changeProfilePassword = async (req, res) => {
       return failureResponse(res, {
         code: 2002,
         httpStatus: 401,
-        message: 'Current password is incorrect'
+        message: "Current password is incorrect"
       });
     }
 
@@ -710,7 +709,7 @@ export const changeProfilePassword = async (req, res) => {
     return successResponse(res, {
       code: 1002,
       httpStatus: 200,
-      message: 'Password changed successfully',
+      message: "Password changed successfully",
       data: []
     });
   } catch (error) {
@@ -723,20 +722,20 @@ export const changeProfilePassword = async (req, res) => {
 };
 export const validateUserDetails = async (email, userName, user_id = null) => {
   if (email) {
-    const emailExist = await CommonModel.getMasterDetails(MODULE_TABLE, '*', {
+    const emailExist = await CommonModel.getMasterDetails(MODULE_TABLE, "*", {
       email
     });
     if (emailExist.length && Number(emailExist[0].user_id) !== Number(user_id)) {
       return {
         code: 2002,
         httpStatus: 409,
-        message: 'Email already exists'
+        message: "Email already exists"
       };
     }
   }
 
   if (userName) {
-    const userExist = await CommonModel.getMasterDetails(MODULE_TABLE, '*', {
+    const userExist = await CommonModel.getMasterDetails(MODULE_TABLE, "*", {
       userName
     });
 
@@ -744,17 +743,17 @@ export const validateUserDetails = async (email, userName, user_id = null) => {
       return {
         code: 2003,
         httpStatus: 409,
-        message: 'Username already exists'
+        message: "Username already exists"
       };
     }
   }
 
   return null;
 };
-export const getLoginAccess = async ({ mode = 'create', data = {}, user_id = null, createdBy = null }) => {
+export const getLoginAccess = async ({ mode = "create", data = {}, user_id = null, createdBy = null }) => {
   try {
     const { name, email, mobile_no, role_slug, reference_module, reference_id, user_name, company_id } = data;
-    if (mode === 'create') {
+    if (mode === "create") {
       const userName = user_name;
       const password = generatePassword(8, true, true, true);
       const hashedPassword = await hashPassword(password);
@@ -776,7 +775,7 @@ export const getLoginAccess = async ({ mode = 'create', data = {}, user_id = nul
         roleID,
         created_by: createdBy,
         created_date: toMysqlDateTime(),
-        status: 'active',
+        status: "active",
         company_id,
         reference_module,
         reference_id
@@ -787,7 +786,7 @@ export const getLoginAccess = async ({ mode = 'create', data = {}, user_id = nul
         data: loginData
       });
 
-      const template = await renderTemplate('userAccountCredentials', 'email', {
+      const template = await renderTemplate("userAccountCredentials", "email", {
         name: name,
         userName: userName,
         password: password,
@@ -795,9 +794,9 @@ export const getLoginAccess = async ({ mode = 'create', data = {}, user_id = nul
       });
       const { success, error } = await sendEmail({
         to: data.email,
-        subject: 'User Login Credentials',
+        subject: "User Login Credentials",
         html: template,
-        text: ''
+        text: ""
       });
       return {
         success,
@@ -805,13 +804,13 @@ export const getLoginAccess = async ({ mode = 'create', data = {}, user_id = nul
         error: success ? null : error
       };
     }
-    if (mode === 'update') {
+    if (mode === "update") {
       if (!user_id) {
         return {
           success: false,
           code: 2004,
           httpStatus: 404,
-          message: 'User ID is required'
+          message: "User ID is required"
         };
       }
       const duplicateCheck = await validateUserDetails(email, userName, user_id);
@@ -854,7 +853,7 @@ export const getLoginAccess = async ({ mode = 'create', data = {}, user_id = nul
       success: false,
       code: 2000,
       httpStatus: 400,
-      message: 'Invalid mode. Use create or update'
+      message: "Invalid mode. Use create or update"
     };
   } catch (error) {
     return {
@@ -865,17 +864,17 @@ export const getLoginAccess = async ({ mode = 'create', data = {}, user_id = nul
     };
   }
 };
-const fail = message => {
+const fail = (message) => {
   throw Object.assign(new Error(message), { httpStatus: 409 });
 };
 
-export function checkCompany (user, companyId) {
+export function checkCompany(user, companyId) {
   if (!Number(companyId) || (!isSuperAdminRole(user) && Number(user.company_id) !== Number(companyId))) {
-    fail('Select an accessible company.');
+    fail("Select an accessible company.");
   }
 }
 
-export async function userGroups (req, res) {
+export async function userGroups(req, res) {
   try {
     const { company_id, roleID } = req.body;
     checkCompany(req.user, company_id);
@@ -885,14 +884,14 @@ export async function userGroups (req, res) {
   } catch (error) {
     return failureResponse(res, {
       httpStatus: error.httpStatus || 500,
-      message: error.httpStatus ? error.message : 'Unable to load Tally groups. Check the group migration.'
+      message: error.httpStatus ? error.message : "Unable to load Tally groups. Check the group migration."
     });
   }
 }
-export async function saveGroupMapping (userId, data, selection) {
+export async function saveGroupMapping(userId, data, selection) {
   if (selection === undefined) return;
-  if (!Array.isArray(selection) || selection.some(id => !Number.isSafeInteger(id) || id < 1))
-    fail('Invalid group selection.');
+  if (!Array.isArray(selection) || selection.some((id) => !Number.isSafeInteger(id) || id < 1))
+    fail("Invalid group selection.");
   const groups = await groupOptions(data.company_id, data.roleID, true);
   const ids = new Set(selection);
   const manager = Number(data.reporting_to);
@@ -900,20 +899,21 @@ export async function saveGroupMapping (userId, data, selection) {
     `SELECT reference_module, status FROM ${DB_PREFIX}users WHERE user_id = ? AND company_id = ?`,
     [userId, data.company_id]
   );
-  if (!user) fail('User company changed. Reload the form.');
-  if (ids.size && (!groups || user.reference_module === 'dealer' || user.status !== 'active')) {
-    fail('Only active employees can be assigned Tally groups.');
+  if (!user) fail("User company changed. Reload the form.");
+  if (ids.size && (!groups || user.reference_module === "dealer" || user.status !== "active")) {
+    fail("Only active employees can be assigned Tally groups.");
   }
-  if (!groups) fail('Tally settings changed. Reload the form.');
-  const byId = new Map(groups.map(group => [group.group_id, group]));
+  if (!groups) fail("Tally settings changed. Reload the form.");
+  const byId = new Map(groups.map((group) => [group.group_id, group]));
   if (manager) {
     const managers = await managerOptions(data.company_id, userId);
-    if (!managers.some(row => row.user_id === manager)) fail('Select an active manager outside this reporting chain of subordinates.');
+    if (!managers.some((row) => row.user_id === manager))
+      fail("Select an active manager outside this reporting chain of subordinates.");
   }
   for (const id of ids) {
     const group = byId.get(id);
     if (!group || (group.assigned_user_id && group.assigned_user_id !== Number(userId))) {
-      fail('Group unavailable. Refresh the list and try again.');
+      fail("Group unavailable. Refresh the list and try again.");
     }
   }
   for (const group of groups) {

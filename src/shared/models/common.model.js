@@ -1,45 +1,45 @@
-import { query, DB_PREFIX } from '#config/database.js';
+import { query, DB_PREFIX } from "#config/database.js";
 
 // =====================================
 // LAST INSERT ID
 // =====================================
 const printSql = (sql, params) => {
   let fullSql = sql;
-  params.forEach(param => {
-    const formattedParam = typeof param === 'string' ? `'${param.replace(/'/g, "''")}'` : param;
-    fullSql = fullSql.replace('?', formattedParam);
+  params.forEach((param) => {
+    const formattedParam = typeof param === "string" ? `'${param.replace(/'/g, "''")}'` : param;
+    fullSql = fullSql.replace("?", formattedParam);
   });
   console.log(fullSql);
 };
-export const getLastInsertedID = result => {
+export const getLastInsertedID = (result) => {
   return result?.insertId || 0;
 };
-export const getNextID = async (table = '', primary_key = '') => {
+export const getNextID = async (table = "", primary_key = "") => {
   let sql = `SELECT IFNULL(MAX(${primary_key}), 0) + 1 AS next_id FROM ${DB_PREFIX}${table};`;
   const result = await query(sql);
   return result[0].next_id;
 };
 
-const isDateLikeColumn = (key = '') => {
+const isDateLikeColumn = (key = "") => {
   const normalizedKey = String(key).toLowerCase();
   return (
-    normalizedKey === 'date' ||
-    normalizedKey.endsWith('date') ||
-    normalizedKey.endsWith('_at') ||
-    normalizedKey.endsWith('_time')
+    normalizedKey === "date" ||
+    normalizedKey.endsWith("date") ||
+    normalizedKey.endsWith("_at") ||
+    normalizedKey.endsWith("_time")
   );
 };
 
 const normalizeWriteData = (data = {}) =>
   Object.entries(data).reduce((accumulator, [key, value]) => {
-    accumulator[key] = value === '' && isDateLikeColumn(key) ? null : value;
+    accumulator[key] = value === "" && isDateLikeColumn(key) ? null : value;
     return accumulator;
   }, {});
 
 // =====================================
 // GET MASTER DETAILS
 // =====================================
-export const getMasterDetails = async (table = '', select = '*', where = {}, join = []) => {
+export const getMasterDetails = async (table = "", select = "*", where = {}, join = []) => {
   let sql = ` SELECT ${select} FROM ${DB_PREFIX}${table} as t`;
 
   const values = [];
@@ -50,17 +50,17 @@ export const getMasterDetails = async (table = '', select = '*', where = {}, joi
     values.push(value);
   });
   if (join.length) {
-    join.forEach(({ type = 'LEFT', table, alias, key1, key2, key1Alias = 't' }) => {
+    join.forEach(({ type = "LEFT", table, alias, key1, key2, key1Alias = "t" }) => {
       sql += ` ${type} ${DB_PREFIX}${table} ${alias} ON ${key1Alias}.${key1} = ${alias}.${key2} `;
     });
   }
   if (conditions.length) {
-    sql += ` WHERE ${conditions.join(' AND ')}`;
+    sql += ` WHERE ${conditions.join(" AND ")}`;
   }
   // printSql(sql, values)
   return await query(sql, values);
 };
-export const getSpecificDetails = async (table = '', select = '*', where = {}) => {
+export const getSpecificDetails = async (table = "", select = "*", where = {}) => {
   let sql = ` SELECT ${select} FROM ${DB_PREFIX}${table}`;
 
   const values = [];
@@ -72,7 +72,7 @@ export const getSpecificDetails = async (table = '', select = '*', where = {}) =
   });
 
   if (conditions.length) {
-    sql += ` WHERE ${conditions.join(' AND ')}`;
+    sql += ` WHERE ${conditions.join(" AND ")}`;
   }
 
   const result = await query(sql, values);
@@ -82,14 +82,14 @@ export const getSpecificDetails = async (table = '', select = '*', where = {}) =
 // =====================================
 // GET COUNTS BY PARAMETER
 // =====================================
-export const getCountsByParameter = async ({ table = '', where = [], values = [], join = [], other = {} } = {}) => {
+export const getCountsByParameter = async ({ table = "", where = [], values = [], join = [], other = {} } = {}) => {
   let sql = `SELECT COUNT(*) AS total FROM ${DB_PREFIX}${table} t`;
 
   const params = [...values];
 
   // JOIN
   if (join.length) {
-    join.forEach(({ type = 'LEFT', table, alias, key1, key2, key1Alias = 't' }) => {
+    join.forEach(({ type = "LEFT", table, alias, key1, key2, key1Alias = "t" }) => {
       sql += ` ${type} ${DB_PREFIX}${table} ${alias} ON ${key1Alias}.${key1} = ${alias}.${key2} `;
     });
   }
@@ -103,15 +103,15 @@ export const getCountsByParameter = async ({ table = '', where = [], values = []
 
   // WHERE IN
   if (other.whereIn && other.whereData?.length) {
-    const placeholders = other.whereData.map(() => '?').join(',');
+    const placeholders = other.whereData.map(() => "?").join(",");
     whereParts.push(`${other.whereIn} IN (${placeholders})`);
     params.push(...other.whereData);
   }
 
   // FREE TEXT SEARCH
   if (other.freeTextSearch && other.searchColumns?.length) {
-    const searchParts = other.searchColumns.map(col => `${col} LIKE ?`);
-    whereParts.push(`(${searchParts.join(' OR ')})`);
+    const searchParts = other.searchColumns.map((col) => `${col} LIKE ?`);
+    whereParts.push(`(${searchParts.join(" OR ")})`);
 
     other.searchColumns.forEach(() => {
       params.push(`%${other.freeTextSearch}%`);
@@ -119,19 +119,19 @@ export const getCountsByParameter = async ({ table = '', where = [], values = []
   }
 
   if (whereParts.length) {
-    sql += ` WHERE ${whereParts.join(' AND ')}`;
+    sql += ` WHERE ${whereParts.join(" AND ")}`;
   }
 
   const rows = await query(sql, params);
   return rows[0]?.total || 0;
 };
 export const GetMasterListDetails = async ({
-  select = '*',
-  table = '',
+  select = "*",
+  table = "",
   where = [],
   values = [],
-  limit = '',
-  start = '',
+  limit = "",
+  start = "",
   join = [],
   other = {}
 } = {}) => {
@@ -139,7 +139,7 @@ export const GetMasterListDetails = async ({
   const params = [...values];
   // JOIN
   if (join.length) {
-    join.forEach(({ type = 'LEFT', table, subquery, alias, key1, key2, key1Alias = 't' }) => {
+    join.forEach(({ type = "LEFT", table, subquery, alias, key1, key2, key1Alias = "t" }) => {
       sql += table
         ? ` ${type} ${DB_PREFIX}${table} ${alias} ON ${key1Alias}.${key1} = ${alias}.${key2} `
         : ` ${type} ${subquery} ${alias} ON ${key1Alias}.${key1} = ${alias}.${key2} `;
@@ -152,20 +152,20 @@ export const GetMasterListDetails = async ({
   }
   // WHERE IN
   if (other.whereIn && other.whereData?.length) {
-    const placeholders = other.whereData.map(() => '?').join(',');
+    const placeholders = other.whereData.map(() => "?").join(",");
     whereParts.push(`${other.whereIn} IN (${placeholders})`);
     params.push(...other.whereData);
   }
   // FREE TEXT SEARCH
   if (other.freeTextSearch && other.searchColumns?.length) {
-    const searchParts = other.searchColumns.map(col => `${col} LIKE ?`);
-    whereParts.push(`(${searchParts.join(' OR ')})`);
+    const searchParts = other.searchColumns.map((col) => `${col} LIKE ?`);
+    whereParts.push(`(${searchParts.join(" OR ")})`);
     other.searchColumns.forEach(() => {
       params.push(`%${other.freeTextSearch}%`);
     });
   }
   if (whereParts.length) {
-    sql += ` WHERE ${whereParts.join(' AND ')}`;
+    sql += ` WHERE ${whereParts.join(" AND ")}`;
   }
   // GROUP BY
   if (other.groupBy) {
@@ -173,11 +173,11 @@ export const GetMasterListDetails = async ({
   }
   // ORDER BY
   if (other.orderBy) {
-    sql += ` ORDER BY ${other.orderBy} ${other.order || 'ASC'}`;
+    sql += ` ORDER BY ${other.orderBy} ${other.order || "ASC"}`;
   }
 
   // LIMIT
-  if (limit !== '') {
+  if (limit !== "") {
     const safeLimit = Number(limit) || 10;
     const safeStart = Number(start) || 0;
 
@@ -193,9 +193,9 @@ export const GetMasterListDetails = async ({
 // =====================================
 // FILTERED COUNT
 // =====================================
-export const getFilteredCount = async ({ table = '', where = {}, join = [], other = {} } = {}) => {
+export const getFilteredCount = async ({ table = "", where = {}, join = [], other = {} } = {}) => {
   const rows = await GetMasterListDetails({
-    select: 'COUNT(*) as total',
+    select: "COUNT(*) as total",
     table,
     where,
     join,
@@ -208,26 +208,26 @@ export const getFilteredCount = async ({ table = '', where = {}, join = [], othe
 // =====================================
 // INSERT
 // =====================================
-export const saveMasterDetails = async ({ table = '', data = {}, onDuplicateUpdate = {} } = {}) => {
+export const saveMasterDetails = async ({ table = "", data = {}, onDuplicateUpdate = {} } = {}) => {
   const normalizedData = normalizeWriteData(data);
   const columns = Object.keys(normalizedData);
   const values = Object.values(normalizedData);
 
-  const placeholders = columns.map(() => '?').join(',');
+  const placeholders = columns.map(() => "?").join(",");
 
   let sql = `
     INSERT INTO ${DB_PREFIX}${table}
-    (${columns.join(',')})
+    (${columns.join(",")})
     VALUES (${placeholders})
   `;
 
   const updates = normalizeWriteData(onDuplicateUpdate);
   if (Object.keys(updates).length) {
     sql +=
-      ' ON DUPLICATE KEY UPDATE ' +
+      " ON DUPLICATE KEY UPDATE " +
       Object.keys(updates)
-        .map(key => key + ' = ?')
-        .join(', ');
+        .map((key) => key + " = ?")
+        .join(", ");
     values.push(...Object.values(updates));
   }
 
@@ -238,24 +238,24 @@ export const saveMasterDetails = async ({ table = '', data = {}, onDuplicateUpda
 // =====================================~
 // UPDATE
 // =====================================
-export const updateMasterDetails = async ({ table = '', data = {}, where = {} } = {}) => {
+export const updateMasterDetails = async ({ table = "", data = {}, where = {} } = {}) => {
   const normalizedData = normalizeWriteData(data);
   const setParts = [];
   const values = [];
 
-  Object.keys(normalizedData).forEach(key => {
+  Object.keys(normalizedData).forEach((key) => {
     setParts.push(`${key} = ?`);
     values.push(normalizedData[key]);
   });
 
   const whereParts = [];
 
-  Object.keys(where).forEach(key => {
+  Object.keys(where).forEach((key) => {
     whereParts.push(`${key} = ?`);
     values.push(where[key]);
   });
 
-  const sql = `UPDATE ${DB_PREFIX}${table} SET ${setParts.join(', ')} WHERE ${whereParts.join(' AND ')}`;
+  const sql = `UPDATE ${DB_PREFIX}${table} SET ${setParts.join(", ")} WHERE ${whereParts.join(" AND ")}`;
   // printSql(sql, values);
   const result = await query(sql, values);
   return result;
@@ -264,14 +264,14 @@ export const updateMasterDetails = async ({ table = '', data = {}, where = {} } 
 // =====================================
 // DELETE
 // =====================================
-export const deleteMasterDetails = async ({ table = '', where = {} } = {}) => {
+export const deleteMasterDetails = async ({ table = "", where = {} } = {}) => {
   const whereParts = [];
   const values = [];
 
-  Object.keys(where).forEach(key => {
+  Object.keys(where).forEach((key) => {
     const val = where[key];
     if (Array.isArray(val)) {
-      const placeholders = val.map(() => '?').join(',');
+      const placeholders = val.map(() => "?").join(",");
       whereParts.push(`${key} IN (${placeholders})`);
       values.push(...val);
     } else {
@@ -280,7 +280,7 @@ export const deleteMasterDetails = async ({ table = '', where = {} } = {}) => {
     }
   });
 
-  const sql = `DELETE FROM ${DB_PREFIX}${table} WHERE ${whereParts.join(' AND ')}`;
+  const sql = `DELETE FROM ${DB_PREFIX}${table} WHERE ${whereParts.join(" AND ")}`;
   // printSql(sql, values);
   const result = await query(sql, values);
   return result;
@@ -289,16 +289,16 @@ export const deleteMasterDetails = async ({ table = '', where = {} } = {}) => {
 // =====================================
 // CHANGE STATUS
 // =====================================
-export const changeMasterStatus = async ({ table = '', status = 'delete', ids = [], key = 'user_id' } = {}) => {
-  const placeholders = ids.map(() => '?').join(',');
+export const changeMasterStatus = async ({ table = "", status = "delete", ids = [], key = "user_id" } = {}) => {
+  const placeholders = ids.map(() => "?").join(",");
   const sql = ` UPDATE ${DB_PREFIX}${table} SET status = ? WHERE ${key} IN (${placeholders}) `;
   const result = await query(sql, [status, ...ids]);
   return result;
 };
 
-export const updateMenuPositions = async ({ table = '', positions = [] }) => {
-  const cases = positions.map(item => `WHEN ${item.menu_id} THEN ${item.menu_index}`).join(' ');
-  const ids = positions.map(item => item.menu_id).join(',');
+export const updateMenuPositions = async ({ table = "", positions = [] }) => {
+  const cases = positions.map((item) => `WHEN ${item.menu_id} THEN ${item.menu_index}`).join(" ");
+  const ids = positions.map((item) => item.menu_id).join(",");
   const sql = `UPDATE ${DB_PREFIX}${table}
         SET menu_index = CASE menu_id
             ${cases}
@@ -309,15 +309,15 @@ export const updateMenuPositions = async ({ table = '', positions = [] }) => {
   return result;
 };
 
-export const getCompanyDbConfig = async companyId => {
+export const getCompanyDbConfig = async (companyId) => {
   return await getSpecificDetails(
-    'company_master',
-    'company_id, own_db_enabled, db_type, db_host, db_port, db_name, db_username, db_password, db_ssl_enabled, db_status, db_tested_at',
+    "company_master",
+    "company_id, own_db_enabled, db_type, db_host, db_port, db_name, db_username, db_password, db_ssl_enabled, db_status, db_tested_at",
     { company_id: companyId }
   );
 };
 
-export const getRoleIDBySlug = async slug => {
-  const result = await getSpecificDetails('user_role_master', 'roleID', { slug });
+export const getRoleIDBySlug = async (slug) => {
+  const result = await getSpecificDetails("user_role_master", "roleID", { slug });
   return result?.roleID || null;
 };

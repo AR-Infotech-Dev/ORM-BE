@@ -1,6 +1,6 @@
 import mysql from "mysql2/promise";
 import { withTransaction } from "#config/database.js";
-import { validTallyHost } from "#tally-sync/config/tally.config.js";
+import { getTallyConfig, validTallyHost } from "#tally-sync/config/tally.config.js";
 import * as CommonModel from "#shared/models/common.model.js";
 import { successResponse, failureResponse } from "#shared/utils/apiResponse.js";
 import { prepareFilterData } from "#shared/utils/filter.builder.js";
@@ -778,21 +778,28 @@ function publicCompany({ tally_sync_apikey, ...company }) {
 }
 
 async function validateCompany(req, companyId) {
+  console.log(getTallyConfig(companyId));
   const result = validateBody(req.body, companyValidationRules);
   if (!result.isValid) return result;
   const { data } = result;
-  const invalid = message => ({ isValid: false, message });
-  if (req.baseUrl?.endsWith("/company-setting") || data.is_tally_sync === undefined) {
-    for (const key of Object.keys(data)) {
-      if (key === "is_tally_sync" || key.startsWith("tally_sync_")) delete data[key];
-    }
-    return result;
-  }
+  const invalid = (message) => ({ isValid: false, message });
+  // FORGET FOR NOW WE WILL CHECK THIS LATER
+
+  // if (req.baseUrl?.endsWith('/application-setting') || data.is_tally_sync === undefined) {
+  //   for (const key of Object.keys(data)) {
+  //     if (key === 'is_tally_sync' || key.startsWith('tally_sync_')) delete data[key];
+  //   }
+  //   return result;
+  // }
   if (data.tally_sync_on_approval && !["invoice", "order"].includes(data.tally_sync_on_approval)) {
     return invalid("Select Sales Invoice or Sales Order");
   }
+  if (!data.tally_sync_voucher_type) {
+    return invalid("Enter Sales Invoice or Sales Order voucher type");
+  }
   if (data.tally_sync_host) {
-    if (!validTallyHost(data.tally_sync_host)) return invalid("Enter an allowed Tally host, including http:// or https://");
+    if (!validTallyHost(data.tally_sync_host))
+      return invalid("Enter an allowed Tally host, including http:// or https://");
     data.tally_sync_host = new URL(data.tally_sync_host).origin;
   }
   if (data.tally_sync_api_path && !/^\/[a-zA-Z0-9_/-]+$/.test(data.tally_sync_api_path)) {
@@ -801,13 +808,22 @@ async function validateCompany(req, companyId) {
   if (companyId) data.tally_sync_orm_company_id = Number(companyId);
   if (![0, 1].includes(data.is_tally_sync)) return invalid("Invalid Tally sync option");
   if (!data.is_tally_sync && !data.tally_sync_host) return result;
-  if (data.is_tally_sync && (!data.tally_sync_host || !data.tally_sync_client_id || !data.tally_sync_company_id || !data.tally_sync_api_path)) {
+  if (
+    data.is_tally_sync &&
+    (!data.tally_sync_host || !data.tally_sync_client_id || !data.tally_sync_company_id || !data.tally_sync_api_path)
+  ) {
     return invalid("Complete all Tally sync settings");
   }
   if (!data.tally_sync_apikey) {
-    const saved = companyId && await CommonModel.getSpecificDetails(MODULE_TABLE,
-      "tally_sync_host, tally_sync_apikey IS NOT NULL AND tally_sync_apikey <> '' AS has_key", { company_id: companyId });
-    if ((saved?.has_key && saved.tally_sync_host !== data.tally_sync_host) || (data.is_tally_sync && !saved?.has_key)) return invalid("Enter the Tally API key for this host");
+    const saved =
+      companyId &&
+      (await CommonModel.getSpecificDetails(
+        MODULE_TABLE,
+        "tally_sync_host, tally_sync_apikey IS NOT NULL AND tally_sync_apikey <> '' AS has_key",
+        { company_id: companyId }
+      ));
+    if ((saved?.has_key && saved.tally_sync_host !== data.tally_sync_host) || (data.is_tally_sync && !saved?.has_key))
+      return invalid("Enter the Tally API key for this host");
   }
   return result;
 }
@@ -872,7 +888,6 @@ export const getCompanyDetails = async (req, res) => {
         delete data.created_date;
         data.modified_by = req.user.user_id;
         data.modified_date = toMysqlDateTime();
-
         const result = await CommonModel.updateMasterDetails({
           table: MODULE_TABLE,
           data,

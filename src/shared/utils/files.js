@@ -1,11 +1,11 @@
-import multer from 'multer';
+import multer from "multer";
 
 export const uploadImages = (name, maxFiles = 1) => {
   const upload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: 2 * 1024 * 1024 },
     fileFilter: (req, file, callback) => {
-      if (['image/png', 'image/jpeg', 'image/webp'].includes(String(file.mimetype || '').toLowerCase())) {
+      if (["image/png", "image/jpeg", "image/webp"].includes(String(file.mimetype || "").toLowerCase())) {
         callback(null, true);
         return;
       }
@@ -13,22 +13,23 @@ export const uploadImages = (name, maxFiles = 1) => {
     }
   });
   const receive = maxFiles === 1 ? upload.single(name) : upload.array(name, maxFiles);
-  return (req, res, next) => receive(req, res, error => {
-    if (error) error.status = 400;
-    next(error);
-  });
+  return (req, res, next) =>
+    receive(req, res, (error) => {
+      if (error) error.status = 400;
+      next(error);
+    });
 };
 export const getImageExtension = (file = {}) => {
-  const mime = String(file.mimetype || '').toLowerCase();
-  if (mime === 'image/png') return '.png';
-  if (mime === 'image/webp') return '.webp';
-  if (mime === 'image/svg+xml') return '.svg';
-  return '.jpg';
+  const mime = String(file.mimetype || "").toLowerCase();
+  if (mime === "image/png") return ".png";
+  if (mime === "image/webp") return ".webp";
+  if (mime === "image/svg+xml") return ".svg";
+  return ".jpg";
 };
-export const parseStoredFiles = value => {
+export const parseStoredFiles = (value) => {
   if (Array.isArray(value)) return value;
   try {
-    const parsed = JSON.parse(value || '[]');
+    const parsed = JSON.parse(value || "[]");
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];

@@ -1,9 +1,15 @@
-import * as DashboardService from "./dashboard.service.js";
-import { successResponse, failureResponse } from "#shared/utils/apiResponse.js";
+import { isDealerUser } from '../orders/shared/orders.helper.js';
+import { getDealerDashboard } from './dealer.service.js';
+import * as DashboardService from './dashboard.service.js';
+import { successResponse, failureResponse } from '#shared/utils/apiResponse.js';
 
 export const overview = async (req, res) => {
   try {
-    const data = await DashboardService.getDashboardOverview(req.user, req.body);
+    const service = isDealerUser(req.user) ? getDealerDashboard : DashboardService.getDashboardOverview;
+    const data = await service(req.user, req.body);
+    if (!data) {
+      return failureResponse(res, { code: 2008, httpStatus: 403, message: 'Dealer account unavailable' });
+    }
 
     return successResponse(res, {
       code: 1004,
@@ -17,7 +23,7 @@ export const overview = async (req, res) => {
     return failureResponse(res, {
       code: 2008,
       httpStatus: 500,
-      message: error.message
+      message: 'Unable to load dashboard'
     });
   }
 };

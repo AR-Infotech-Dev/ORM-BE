@@ -107,6 +107,7 @@ export const companyValidationRules = {
   tally_sync_host: { label: "Tally Sync Host", max: 255 },
   tally_sync_client_id: { label: "Tally Client ID", max: 150 },
   tally_sync_apikey: { label: "Tally API Key", max: 512 },
+  tally_sync_voucher_type: { label: "Tally Voucher type", max: 512 },
   tally_sync_company_id: { label: "Tally Company ID", max: 100 },
   tally_sync_api_path: { label: "Tally API Path", max: 150 },
 

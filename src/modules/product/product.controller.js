@@ -1,55 +1,67 @@
-import * as CommonModel from '#shared/models/common.model.js';
-import { successResponse, failureResponse } from '#shared/utils/apiResponse.js';
-import { prepareFilterData } from '#shared/utils/filter.builder.js';
-import { toMysqlDateTime } from '#shared/utils/dateTime.js';
-import { validateBody } from '#shared/utils/bodyValidator.js';
-import { isSuperAdminRole as isSuperAdmin } from '#shared/utils/role.utils.js';
-import { env } from '#config/env.js';
-import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, writeFile, unlink } from 'node:fs/promises';
-import path from 'node:path';
-import { getCompanyAssetDir } from '../company/company.utils.js';
+import * as CommonModel from "#shared/models/common.model.js";
+import { successResponse, failureResponse } from "#shared/utils/apiResponse.js";
+import { prepareFilterData } from "#shared/utils/filter.builder.js";
+import { toMysqlDateTime } from "#shared/utils/dateTime.js";
+import { validateBody } from "#shared/utils/bodyValidator.js";
+import { isSuperAdminRole as isSuperAdmin } from "#shared/utils/role.utils.js";
+import { env } from "#config/env.js";
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, writeFile, unlink } from "node:fs/promises";
+import path from "node:path";
+import { getCompanyAssetDir } from "../company/company.utils.js";
 import {
   getProductImagesForUpdate,
   isSkuDuplicate,
   getProductWithStock,
   hasStockMovements,
   getLastItemCodeByPattern
-} from './product.model.js';
-import * as StockService from '../stock/stock.service.js';
-import { withTransaction } from '#config/database.js';
-import { getImageExtension } from '#shared/utils/files.js';
+} from "./product.model.js";
+import * as StockService from "../stock/stock.service.js";
+import { withTransaction } from "#config/database.js";
+import { getImageExtension } from "#shared/utils/files.js";
 
-const MODULE_TABLE = 'products';
+const MODULE_TABLE = "products";
 
 // Older products stored multiple filenames.
-const getProductImage = value => (Array.isArray(value) ? value[0] || null : value || null);
+const getProductImage = (value) => (Array.isArray(value) ? value[0] || null : value || null);
 
 const catalogueFields = [
-  'product_id', 'company_id', 'product_name', 'product_type', 'product_description',
-  'item_code', 'sku', 'unit', 'mrp', 'sale_price', 'tax_rate', 'discount',
-  'track_stock', 'available_stock', 'status'
+  "product_id",
+  "company_id",
+  "product_name",
+  "product_type",
+  "product_description",
+  "item_code",
+  "sku",
+  "unit",
+  "mrp",
+  "sale_price",
+  "tax_rate",
+  "discount",
+  "track_stock",
+  "available_stock",
+  "status"
 ];
 
 const productView = (product, catalogue) => {
-  const data = catalogue ? Object.fromEntries(catalogueFields.map(key => [key, product[key]])) : product;
+  const data = catalogue ? Object.fromEntries(catalogueFields.map((key) => [key, product[key]])) : product;
   return { ...data, product_images: getProductImage(product.product_images) };
 };
 
 const default_columns = {
   product_type: {
-    table: 'categories',
-    alias: 'pt',
-    column: 'categoryName',
-    key2: 'category_id',
-    select: ''
+    table: "categories",
+    alias: "pt",
+    column: "categoryName",
+    key2: "category_id",
+    select: ""
   },
   product_id: {
-    table: 'stock',
-    alias: 'st',
-    column: 'product_id',
-    key2: 'product_id',
-    select: 't.product_id as product_id,st.available_qty as available_stock'
+    table: "stock",
+    alias: "st",
+    column: "product_id",
+    key2: "product_id",
+    select: "t.product_id as product_id,st.available_qty as available_stock"
   }
 };
 
@@ -62,51 +74,51 @@ const custom_columns = {
   //   select: ''
   // },
   created_by: {
-    table: 'users',
-    alias: 'ad',
-    column: 'name',
-    key2: 'user_id',
-    select: ''
+    table: "users",
+    alias: "ad",
+    column: "name",
+    key2: "user_id",
+    select: ""
   },
   modified_by: {
-    table: 'users',
-    alias: 'am',
-    column: 'name',
-    key2: 'user_id',
-    select: ''
+    table: "users",
+    alias: "am",
+    column: "name",
+    key2: "user_id",
+    select: ""
   }
 };
 
 const productValidationRules = {
-  product_id: { label: 'Product ID', type: 'number' },
-  item_code: { label: 'Item Code' },
-  product_name: { label: 'Product Name', required: true },
-  product_type: { label: 'Product Type', required: true },
-  sku: { label: 'SKU' },
-  category_id: { label: 'Category ID', type: 'number' },
-  unit: { label: 'Unit' },
-  mrp: { label: 'MRP', type: 'number', min: 0 },
-  sale_price: { label: 'Sale Price', type: 'number', min: 0 },
-  tax_rate: { label: 'Tax Rate', type: 'number', min: 0, max: 28 },
-  discount: { label: 'Discount', type: 'number', min: 0, max: 100 },
-  track_stock: { label: 'Track Stock' },
-  opening_stock: { label: 'Opening Stock', type: 'number', min: 0 },
-  reorder_level: { label: 'Reorder Level', type: 'number', min: 0 },
-  status: { label: 'Status' },
-  product_description: { label: 'Description' },
-  company_id: { label: 'Company', type: 'number' },
-  created_by: { label: 'Created By', type: 'number' },
-  modified_by: { label: 'Modified By', type: 'number' }
+  product_id: { label: "Product ID", type: "number" },
+  item_code: { label: "Item Code" },
+  product_name: { label: "Product Name", required: true },
+  product_type: { label: "Product Type", required: true },
+  sku: { label: "SKU" },
+  category_id: { label: "Category ID", type: "number" },
+  unit: { label: "Unit" },
+  mrp: { label: "MRP", type: "number", min: 0 },
+  sale_price: { label: "Sale Price", type: "number", min: 0 },
+  tax_rate: { label: "Tax Rate", type: "number", min: 0, max: 28 },
+  discount: { label: "Discount", type: "number", min: 0, max: 100 },
+  track_stock: { label: "Track Stock" },
+  opening_stock: { label: "Opening Stock", type: "number", min: 0 },
+  reorder_level: { label: "Reorder Level", type: "number", min: 0 },
+  status: { label: "Status" },
+  product_description: { label: "Description" },
+  company_id: { label: "Company", type: "number" },
+  created_by: { label: "Created By", type: "number" },
+  modified_by: { label: "Modified By", type: "number" }
 };
 
 export const list = async (req, res) => {
   try {
     const {
       page = 1,
-      searchText = '',
-      getAll = 'N',
-      orderBy = 'created_date',
-      order = 'DESC',
+      searchText = "",
+      getAll = "N",
+      orderBy = "created_date",
+      order = "DESC",
       filters = []
     } = req.body;
 
@@ -122,7 +134,7 @@ export const list = async (req, res) => {
       other: {
         orderBy,
         order,
-        searchColumns: ['t.product_name', 't.product_description', 't.product_id']
+        searchColumns: ["t.product_name", "t.product_description", "t.product_id", "t.item_code"]
       },
       default_columns,
       custom_columns
@@ -131,16 +143,16 @@ export const list = async (req, res) => {
     const { select, where, values, join, other } = filterData;
 
     other.freeTextSearch = searchText;
-    other.searchColumns = ['t.product_name', 't.product_description', 't.product_id'];
+    other.searchColumns = ["t.product_name", "t.product_description", "t.product_id", "t.item_code"];
 
     if (!isSuperAdmin(req.user) && req.user.company_id) {
-      where.push('t.company_id = ?');
+      where.push("t.company_id = ?");
       values.push(req.user.company_id);
     }
-    const catalogue = req.permissionMenuLink === 'catalogue';
+    const catalogue = req.permissionMenuLink === "catalogue";
     if (catalogue) {
-      where.push('t.status = ?');
-      values.push('active');
+      where.push("t.status = ?");
+      values.push("active");
     }
     const total = await CommonModel.getCountsByParameter({
       table: MODULE_TABLE,
@@ -158,7 +170,7 @@ export const list = async (req, res) => {
       table: MODULE_TABLE,
       where,
       values,
-      limit: getAll === 'Y' ? '' : limit,
+      limit: getAll === "Y" ? "" : limit,
       start,
       join,
       other
@@ -168,7 +180,7 @@ export const list = async (req, res) => {
       code: 1004,
       httpStatus: 200,
       data: {
-        data: productDetails.map(product => productView(product, catalogue)),
+        data: productDetails.map((product) => productView(product, catalogue)),
         pagination: {
           total,
           page: currentPage,
@@ -194,8 +206,8 @@ export const getProductDetails = async (req, res) => {
     const { id: product_id = null } = req.params;
 
     switch (method) {
-      case 'PUT':
-      case 'POST': {
+      case "PUT":
+      case "POST": {
         const validation = validateBody(req.body, productValidationRules);
         if (!validation.isValid) {
           return failureResponse(res, {
@@ -206,21 +218,21 @@ export const getProductDetails = async (req, res) => {
         }
         const data = validation.data;
 
-        if (data.mrp != null && data.mrp !== '' && Number(data.sale_price) > Number(data.mrp)) {
+        if (data.mrp != null && data.mrp !== "" && Number(data.sale_price) > Number(data.mrp)) {
           return failureResponse(res, {
             code: 2001,
             httpStatus: 400,
-            message: 'Sales price should be less than mrp !'
+            message: "Sales price should be less than mrp !"
           });
         }
 
         if (data.track_stock !== undefined) {
           data.track_stock = String(data.track_stock).toLowerCase();
-          if (!['yes', 'no'].includes(data.track_stock)) {
+          if (!["yes", "no"].includes(data.track_stock)) {
             return failureResponse(res, {
               code: 2001,
               httpStatus: 400,
-              message: 'Track Stock must be yes or no'
+              message: "Track Stock must be yes or no"
             });
           }
         }
@@ -237,7 +249,7 @@ export const getProductDetails = async (req, res) => {
           return failureResponse(res, {
             code: 2001,
             httpStatus: 409,
-            message: 'SKU already exists'
+            message: "SKU already exists"
           });
         }
 
@@ -250,26 +262,26 @@ export const getProductDetails = async (req, res) => {
         // =====================================
         // CREATE
         // =====================================
-        if (method === 'PUT') {
+        if (method === "PUT") {
           delete data.product_id;
           data.created_by = req.user.user_id;
           data.company_id = req.user.company_id;
           data.created_date = toMysqlDateTime();
-          data.track_stock = data.track_stock || 'no';
+          data.track_stock = data.track_stock || "no";
           data.item_code = generateAutoNumber({
             prefix: DEFAULT_ITEMCODE_PREFIX,
             padding: DEFAULT_ITEMCODE_PADDING,
             reset: null,
-            format: '{PREFIX}-{SEQ}',
+            format: "{PREFIX}-{SEQ}",
             date,
             getLastNumber: ({ prefix, resetKey, scopeStart, scopeEnd }) =>
               getLastItemCodeByPattern({
                 prefix,
                 company_id: req.user.company_id,
-                resetKey: '',
-                plainPattern: '',
-                scopeStart: '',
-                scopeEnd: ''
+                resetKey: "",
+                plainPattern: "",
+                scopeStart: "",
+                scopeEnd: ""
               })
           });
           const result = await withTransaction(async () => {
@@ -278,7 +290,7 @@ export const getProductDetails = async (req, res) => {
               data
             });
 
-            if (data.track_stock === 'yes') {
+            if (data.track_stock === "yes") {
               await StockService.createStockForProduct({
                 company_id: req.user.company_id,
                 product_id: productResult.insertId,
@@ -316,30 +328,30 @@ export const getProductDetails = async (req, res) => {
           return failureResponse(res, {
             code: 2001,
             httpStatus: 400,
-            message: 'Company is required'
+            message: "Company is required"
           });
         }
 
         // 1. Product (ani tyacha stock row) ahe ka, ya company cha ahe ka
         const existing = await getProductWithStock({ company_id, product_id });
-        if (!existing || existing.status === 'delete') {
+        if (!existing || existing.status === "delete") {
           return failureResponse(res, {
             code: 2004,
             httpStatus: 404
           });
         }
 
-        const wasTracked = existing.track_stock === 'yes';
-        const willTrack = (data.track_stock ?? existing.track_stock) === 'yes';
+        const wasTracked = existing.track_stock === "yes";
+        const willTrack = (data.track_stock ?? existing.track_stock) === "yes";
         const hasStockRow = Boolean(existing.stock_id);
 
         // 2. Unit badalla ani stock movements ahet tar block (qty cha artha badalto)
-        if (data.unit !== undefined && String(data.unit) !== String(existing.unit ?? '')) {
+        if (data.unit !== undefined && String(data.unit) !== String(existing.unit ?? "")) {
           if (Number(existing.total_qty || 0) > 0 || (await hasStockMovements({ company_id, product_id }))) {
             return failureResponse(res, {
               code: 2001,
               httpStatus: 409,
-              message: 'Unit cannot be changed because stock movements exist for this product'
+              message: "Unit cannot be changed because stock movements exist for this product"
             });
           }
         }
@@ -402,7 +414,7 @@ export const getProductDetails = async (req, res) => {
           data: []
         });
       }
-      case 'GET': {
+      case "GET": {
         if (!product_id) {
           return failureResponse(res, {
             code: 2004,
@@ -410,24 +422,26 @@ export const getProductDetails = async (req, res) => {
           });
         }
 
-        const catalogue = req.permissionMenuLink === 'catalogue';
-        const where = { 't.product_id': product_id };
-        if (catalogue) where['t.status'] = 'active';
+        const catalogue = req.permissionMenuLink === "catalogue";
+        const where = { "t.product_id": product_id };
+        if (catalogue) where["t.status"] = "active";
         if (req.user.company_id) {
-          where['t.company_id'] = req.user.company_id;
+          where["t.company_id"] = req.user.company_id;
         }
         const join = [
           {
-            type: 'LEFT JOIN',
-            table: 'stock',
-            alias: 'st',
-            key1: 'product_id',
-            key2: 'product_id'
+            type: "LEFT JOIN",
+            table: "stock",
+            alias: "st",
+            key1: "product_id",
+            key2: "product_id"
           }
         ];
         const details = await CommonModel.getMasterDetails(
           MODULE_TABLE,
-          catalogue ? 't.*, st.available_qty AS available_stock' : '*, st.available_qty, st.reserved_qty, st.total_qty, st.reorder_level',
+          catalogue
+            ? "t.*, st.available_qty AS available_stock"
+            : "*, st.available_qty, st.reserved_qty, st.total_qty, st.reorder_level",
           where,
           join
         );
@@ -463,11 +477,11 @@ export const getProductDetails = async (req, res) => {
       });
     }
     // Unique index (company_id, sku) var duplicate insert (race condition)
-    if (error?.code === 'ER_DUP_ENTRY') {
+    if (error?.code === "ER_DUP_ENTRY") {
       return failureResponse(res, {
         code: 2001,
         httpStatus: 409,
-        message: 'SKU already exists'
+        message: "SKU already exists"
       });
     }
     return failureResponse(res, {
@@ -480,13 +494,13 @@ export const getProductDetails = async (req, res) => {
 
 export const changeStatus = async (req, res) => {
   try {
-    const { action = '', ids = [] } = req.body;
+    const { action = "", ids = [] } = req.body;
 
-    if (action.trim().toLowerCase() !== 'delete') {
+    if (action.trim().toLowerCase() !== "delete") {
       return failureResponse(res, {
         code: 2000,
         httpStatus: 400,
-        message: 'Invalid action'
+        message: "Invalid action"
       });
     }
 
@@ -494,7 +508,7 @@ export const changeStatus = async (req, res) => {
       return failureResponse(res, {
         code: 2001,
         httpStatus: 400,
-        message: 'ids are required'
+        message: "ids are required"
       });
     }
 
@@ -529,7 +543,7 @@ export const history = async (req, res) => {
       return failureResponse(res, {
         code: 2001,
         httpStatus: 400,
-        message: 'product_id is required'
+        message: "product_id is required"
       });
     }
     const select = `
@@ -545,38 +559,38 @@ export const history = async (req, res) => {
       END AS new_label`;
     const join = [
       {
-        type: 'LEFT JOIN',
-        table: 'users',
-        alias: 'cb',
-        key1: 'changed_by',
-        key2: 'user_id'
+        type: "LEFT JOIN",
+        table: "users",
+        alias: "cb",
+        key1: "changed_by",
+        key2: "user_id"
       },
       {
-        type: 'LEFT JOIN',
-        table: 'categories',
-        alias: 'as_new',
-        key1: 'new_value',
-        key2: 'category_id'
+        type: "LEFT JOIN",
+        table: "categories",
+        alias: "as_new",
+        key1: "new_value",
+        key2: "category_id"
       },
       {
-        type: 'LEFT JOIN',
-        table: 'categories',
-        alias: 'as_old',
-        key1: 'old_value',
-        key2: 'category_id'
+        type: "LEFT JOIN",
+        table: "categories",
+        alias: "as_old",
+        key1: "old_value",
+        key2: "category_id"
       }
     ];
 
-    const where = ['t.product_id = ?'];
+    const where = ["t.product_id = ?"];
     const values = [product_id];
     const other = {
-      orderBy: 'id',
-      order: 'DESC'
+      orderBy: "id",
+      order: "DESC"
     };
 
     const rows = await CommonModel.GetMasterListDetails({
       select,
-      table: 'product_history',
+      table: "product_history",
       where,
       values,
       join,
@@ -597,33 +611,33 @@ export const history = async (req, res) => {
   }
 };
 
-const isProductImage = file => {
+const isProductImage = (file) => {
   const { buffer } = file;
   switch (getImageExtension(file)) {
-    case '.png':
-      return buffer.toString('hex', 0, 8) === '89504e470d0a1a0a';
-    case '.jpg':
-      return buffer.toString('hex', 0, 3) === 'ffd8ff';
-    case '.webp':
-      return buffer.toString('latin1', 0, 4) === 'RIFF' && buffer.toString('latin1', 8, 12) === 'WEBP';
+    case ".png":
+      return buffer.toString("hex", 0, 8) === "89504e470d0a1a0a";
+    case ".jpg":
+      return buffer.toString("hex", 0, 3) === "ffd8ff";
+    case ".webp":
+      return buffer.toString("latin1", 0, 4) === "RIFF" && buffer.toString("latin1", 8, 12) === "WEBP";
     default:
       return false;
   }
 };
 
 export const updateProductImage = async (req, res) => {
-  const removing = req.method === 'DELETE';
+  const removing = req.method === "DELETE";
   const product_id = Number(req.params.id);
   const company_id = Number(req.user.company_id);
   const file = req.file;
 
   if (!Number.isSafeInteger(product_id) || product_id < 1 || !Number.isSafeInteger(company_id) || company_id < 1)
-    return failureResponse(res, { code: 2001, httpStatus: 400, message: 'Invalid product or company' });
+    return failureResponse(res, { code: 2001, httpStatus: 400, message: "Invalid product or company" });
 
   if (!removing && (!file || !isProductImage(file)))
-    return failureResponse(res, { code: 2001, httpStatus: 400, message: 'Select a valid PNG, JPG or WebP image' });
+    return failureResponse(res, { code: 2001, httpStatus: 400, message: "Select a valid PNG, JPG or WebP image" });
 
-  const directory = path.join(getCompanyAssetDir(company_id), 'products');
+  const directory = path.join(getCompanyAssetDir(company_id), "products");
   const name = removing ? null : `${product_id}-${randomUUID()}${getImageExtension(file)}`;
   const target = name && path.join(directory, name);
   const backups = new Map();
@@ -639,18 +653,18 @@ export const updateProductImage = async (req, res) => {
 
       if (target) {
         await mkdir(directory, { recursive: true });
-        await writeFile(target, file.buffer, { flag: 'wx' });
+        await writeFile(target, file.buffer, { flag: "wx" });
         saved = true;
       }
 
       const oldImages = Array.isArray(previous) ? previous : previous ? [previous] : [];
       for (const oldName of oldImages) {
         if (
-          typeof oldName !== 'string' ||
-          !oldName.startsWith(product_id + '-') ||
+          typeof oldName !== "string" ||
+          !oldName.startsWith(product_id + "-") ||
           !/^\d+-[a-f0-9-]{36}\.(jpg|png|webp)$/.test(oldName)
         )
-          throw new Error('Invalid stored product image name');
+          throw new Error("Invalid stored product image name");
 
         const oldPath = path.join(directory, oldName);
         try {
@@ -658,7 +672,7 @@ export const updateProductImage = async (req, res) => {
           await unlink(oldPath);
           backups.set(oldPath, buffer);
         } catch (error) {
-          if (error.code !== 'ENOENT') throw error;
+          if (error.code !== "ENOENT") throw error;
         }
       }
 
@@ -671,22 +685,22 @@ export const updateProductImage = async (req, res) => {
         },
         where: { product_id, company_id }
       });
-      if (!result.affectedRows) throw new Error('Product update failed');
+      if (!result.affectedRows) throw new Error("Product update failed");
       return 200;
     });
   } catch (error) {
-    for (const [oldPath, buffer] of backups) await writeFile(oldPath, buffer, { flag: 'wx' }).catch(console.error);
+    for (const [oldPath, buffer] of backups) await writeFile(oldPath, buffer, { flag: "wx" }).catch(console.error);
     if (saved) await unlink(target).catch(console.error);
-    console.error('Product image update failed', error);
-    return failureResponse(res, { code: 2008, httpStatus: 500, message: 'Could not update product image' });
+    console.error("Product image update failed", error);
+    return failureResponse(res, { code: 2008, httpStatus: 500, message: "Could not update product image" });
   }
 
-  if (status === 404) return failureResponse(res, { code: 2004, httpStatus: 404, message: 'Product not found' });
-  if (status === 409) return failureResponse(res, { httpStatus: 409, message: 'Image changed. Reload the product.' });
+  if (status === 404) return failureResponse(res, { code: 2004, httpStatus: 404, message: "Product not found" });
+  if (status === 409) return failureResponse(res, { httpStatus: 409, message: "Image changed. Reload the product." });
 
   return successResponse(res, {
     code: 1002,
-    message: removing ? 'Product image removed' : 'Product image uploaded successfully',
+    message: removing ? "Product image removed" : "Product image uploaded successfully",
     data: { data: { product_id, product_images: name } }
   });
 };
