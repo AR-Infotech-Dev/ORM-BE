@@ -1,0 +1,137 @@
+@page {
+  size: A4;
+  margin: 15mm 13mm;
+}
+body {
+  margin: 0;
+  font:
+    11px/1.5 Arial,
+    "Noto Sans Devanagari",
+    "Nirmala UI",
+    Mangal,
+    sans-serif;
+  color: #36475f;
+  font-variant-numeric: tabular-nums;
+}
+header,
+section,
+footer,
+tr {
+  break-inside: avoid;
+}
+header,
+.addresses,
+.meta,
+footer,
+.totals div {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+}
+header {
+  border-top: 4px solid #205ac3;
+  padding: 19px 0;
+}
+header div,
+section div {
+  overflow-wrap: anywhere;
+}
+h1,
+h2,
+strong,
+b {
+  color: #142c50;
+}
+h1,
+h2 {
+  margin: 0 0 4px;
+  line-height: 1.25;
+}
+h1 {
+  font-size: 26px;
+  color: #205ac3;
+}
+h2 {
+  font-size: 18px;
+}
+.number {
+  text-align: right;
+  flex: 0 0 36%;
+}
+strong {
+  font-size: 13px;
+}
+.meta {
+  padding: 12px;
+  background: #edf4ff;
+  font-weight: bold;
+}
+small {
+  display: block;
+  font-size: 9px;
+  color: #476389;
+  text-transform: uppercase;
+  font-weight: bold;
+  letter-spacing: 1px;
+  margin-bottom: 4px;
+}
+.addresses {
+  padding: 22px 0;
+}
+.addresses > div {
+  flex: 1;
+}
+.address {
+  white-space: pre-line;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 10px;
+}
+thead {
+  display: table-header-group;
+}
+th,
+td {
+  text-align: right;
+  padding: 9px 5px;
+  vertical-align: top;
+}
+th {
+  background: #17365e;
+  color: white;
+}
+td {
+  border-bottom: 1px solid #dce4ee;
+  overflow-wrap: anywhere;
+}
+:nth-child(2):is(th, td) {
+  width: 26%;
+  text-align: left;
+}
+.code,
+footer {
+  color: #60728a;
+  font-size: 10px;
+}
+.totals {
+  width: 43%;
+  margin: 18px 0 0 auto;
+}
+.totals div {
+  padding: 4px 10px;
+}
+.totals .total {
+  background: #e9f2ff;
+  color: #123e85;
+  font-size: 14px;
+  font-weight: bold;
+  padding: 9px 10px;
+  margin-top: 6px;
+}
+footer {
+  border-top: 1px solid #dce4ee;
+  margin-top: 30px;
+  padding-top: 10px;
+}

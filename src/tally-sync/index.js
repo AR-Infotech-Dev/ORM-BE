@@ -1,0 +1,11 @@
+export { getTallyConfig } from "./config/tally.config.js";
+export { TallyError } from "./utils/tally.error.js";
+export * from "./services/company.service.js";
+export * from "./services/ledger.service.js";
+export * from "./services/stockItem.service.js";
+export * from "./services/sales.service.js";
+export * from "./services/salesOrder.service.js";
+export * from "./services/receipt.service.js";
+export * from "./services/purchase.service.js";
+export * from "./services/journal.service.js";
+export * from "./services/reports.service.js";

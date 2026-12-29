@@ -1,0 +1,73 @@
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Invoice {{invoice_no}}</title>
+    <style>{{{css}}}</style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <h2>{{company_name}}</h2>
+        <div>{{company_address}}</div>
+        <div>{{location}}</div>
+        {{#if company_gstin}}<div>GSTIN {{company_gstin}}</div>{{/if}}
+        {{#if mobile_number}}<div>Tel. {{mobile_number}}</div>{{/if}}
+      </div>
+      <div class="number">
+        <h1>Invoice</h1>
+        {{#if tally_voucher_no}}<strong>No. {{tally_voucher_no}}</strong>{{/if}}
+        <div>ORM ref. {{invoice_no}}</div>
+      </div>
+    </header>
+    <section class="meta">
+      <div><small>Invoice date</small>{{invoice_date}}</div>
+      <div><small>Order no.</small>{{order_no}}</div>
+      <div><small>Payment terms</small>{{getValue this "payment_terms"}}</div>
+      <div><small>Due date</small>{{due_date}}</div>
+    </section>
+    <section class="addresses">
+      <div><small>Bill to</small><strong>{{dealer_name}}</strong>
+        <div class="address">{{billing_address}}</div>
+        {{#if dealer_gstin}}GSTIN {{dealer_gstin}}{{/if}}
+      </div>
+      <div><small>Ship to</small><strong>{{dealer_name}}</strong>
+        <div class="address">{{#if delivery_address}}{{delivery_address}}{{else}}{{billing_address}}{{/if}}</div>
+      </div>
+    </section>
+    <table>
+      <thead><tr>
+          <th>#</th><th>Product</th><th>HSN</th><th>Qty</th><th>Rate</th>
+          <th>Disc.</th><th>Taxable</th><th>GST</th><th>Amount</th>
+        </tr></thead>
+      <tbody>
+        {{#each items}}
+          <tr>
+            <td>{{line}}</td>
+            <td><b>{{item_name}}</b><div class="code">{{item_code}}</div></td>
+            <td>{{getValue this "hsn_code"}}</td><td>{{qty}} {{unit}}</td>
+            <td>{{rate}}</td><td>{{discount}}%</td><td>{{taxable_amount}}</td>
+            <td>{{gst}}%</td><td><b>{{amount}}</b></td>
+          </tr>
+        {{/each}}
+      </tbody>
+    </table>
+    <section class="end">
+      <div class="totals">
+        {{#if discount}}
+          <div>Subtotal <span>{{gross}}</span></div>
+          <div>Discount <span>−{{discount}}</span></div>
+        {{/if}}
+        <div>Taxable amount <span>{{taxable}}</span></div>
+        {{#if interstate}}
+          <div>IGST <span>{{igst}}</span></div>
+        {{else}}
+          <div>CGST <span>{{cgst}}</span></div>
+          <div>SGST <span>{{sgst}}</span></div>
+        {{/if}}
+        {{#if adjustment}}<div>Round-off <span>{{adjustment}}</span></div>{{/if}}
+        <div class="total">Grand total <span>₹ {{total}}</span></div>
+      </div>
+      <footer><span>{{company_name}}</span><span>All amounts in INR</span></footer>
+    </section>
+  </body>
+</html>

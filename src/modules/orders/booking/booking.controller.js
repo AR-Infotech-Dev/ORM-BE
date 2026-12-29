@@ -383,6 +383,10 @@ export const history = async (req, res) => {
       where.push(`EXISTS (SELECT 1 FROM ${DB_PREFIX}orders o
         WHERE o.order_id = t.order_id AND o.company_id = ? AND o.dealer_id = ? AND o.status <> 'delete')`);
       values.push(req.user.company_id || null, req.user.reference_id || null);
+    } else if (isSalesmanRole(req.user) || req.user.role_slug?.toLowerCase() === 'salesman') {
+      where.push(`EXISTS (SELECT 1 FROM ${DB_PREFIX}orders o
+        WHERE o.order_id = t.order_id AND o.company_id = ? AND o.sales_person = ? AND o.status <> 'delete')`);
+      values.push(req.user.company_id || null, req.user.user_id || null);
     }
     const other = {
       orderBy: "id",

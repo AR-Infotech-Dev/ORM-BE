@@ -1,4 +1,4 @@
-import { dealerLedgerPdf } from "./dealer.ledger.js";
+import { dealerLedger, dealerLedgerPdf } from "./dealer.ledger.js";
 import { canAccessDealers } from "#shared/models/hierarchy.model.js";
 import { failureResponse } from "#shared/utils/apiResponse.js";
 import { importDealers, syncCreditLimits } from "./dealer.import.js";
@@ -23,6 +23,7 @@ async function checkDealerAccess(req, res, next) {
 }
 
 // 1. Static Routes (फिक्स नावाचे routes नेहमी सर्वात वर)
+dealerRoute.get("/ledger", loadTallySettings, dealerLedger);
 dealerRoute.get("/ledger/pdf", loadTallySettings, dealerLedgerPdf);
 dealerRoute.post("/", requirePermission(["dealers", "dealer"], "view"), dealerController.list);
 dealerRoute.post("/tally/import", requirePermission(["dealers", "dealer"], "create"), loadTallySettings, importDealers);
